@@ -1,0 +1,287 @@
+import blueprintsData from '../data/blueprints.json';
+import modulesData from '../data/modules.json';
+import {
+  TILE_SIZE,
+  type BlueprintDefinition,
+  type DamageCellResult,
+  type ModuleDefinition,
+  type PlacedModule,
+  type PlacementValidationResult,
+  type PlaceModuleResult,
+  type RemoveModuleResult,
+  type ShipStats,
+} from './types';
+
+const ORTHOGONAL_DIRS: ReadonlyArray<readonly [number, number]> = [
+  [1, 0],
+  [-1, 0],
+  [0, 1],
+  [0, -1],
+];
+
+const DEFAULT_MODULES = modulesData as ModuleDefinition[];
+const DEFAULT_BLUEPRINTS = blueprintsData as BlueprintDefinition[];
+
+const cellKey = (gx: number, gy: number): string => `${gx},${gy}`;
+const cloneCells = (cells: readonly PlacedModule[]): PlacedModule[] => cells.map((c) => ({ ...c }));
+
+function buildModuleMap(catalog: readonly ModuleDefinition[]): Map<string, ModuleDefinition> {
+  return new Map(catalog.map((mod) => [mod.id, mod]));
+}
+
+export function getModuleCatalog(): readonly ModuleDefinition[] {
+  return DEFAULT_MODULES;
+}
+
+export function getModuleDef(
+  moduleId: string,
+  catalog: readonly ModuleDefinition[] = DEFAULT_MODULES,
+): ModuleDefinition | undefined {
+  return catalog.find((mod) => mod.id === moduleId);
+}
+
+export function getBlueprintCatalog(): readonly BlueprintDefinition[] {
+  return DEFAULT_BLUEPRINTS;
+}
+
+export function createShipFromBlueprint(
+  blueprintId: string,
+  moduleCatalog: readonly ModuleDefinition[] = DEFAULT_MODULES,
+  blueprintCatalog: readonly BlueprintDefinition[] = DEFAULT_BLUEPRINTS,
+): PlacedModule[] {
+  const blueprint = blueprintCatalog.find((bp) => bp.id === blueprintId);
+  if (!blueprint) throw new Error(`Unknown blueprint: ${blueprintId}`);
+
+  const modMap = buildModuleMap(moduleCatalog);
+  return blueprint.cells.map((cell) => {
+    const def = modMap.get(cell.moduleId);
+    if (!def) throw new Error(`Unknown module "${cell.moduleId}" in blueprint "${blueprintId}"`);
+    return { gx: cell.gx, gy: cell.gy, moduleId: cell.moduleId, hp: def.maxHp };
+  });
+}
+
+/**
+ * 校验模块放置合法性：坐标必须为整数、模块存在、不与现有模块重叠、核心仅限 (0,0)，且必须与现有模块四邻接。
+ */
+export function validateModulePlacement(
+  cells: readonly PlacedModule[],
+  gx: number,
+  gy: number,
+  moduleId: string,
+  catalog: readonly ModuleDefinition[] = DEFAULT_MODULES,
+): PlacementValidationResult {
+  if (!Number.isInteger(gx) || !Number.isInteger(gy)) {
+    return { valid: false, reason: 'invalid_coords' };
+  }
+
+  const def = getModuleDef(moduleId, catalog);
+  if (!def) return { valid: false, reason: 'unknown_module' };
+
+  if (def.category === 'core') {
+    const hasCore = cells.some((c) => c.gx === 0 && c.gy === 0);
+    return hasCore || gx !== 0 || gy !== 0
+      ? { valid: false, reason: 'core_restricted' }
+      : { valid: true };
+  }
+
+  let hasAdjacent = false;
+  for (const cell of cells) {
+    if (cell.gx === gx && cell.gy === gy) return { valid: false, reason: 'occupied' };
+    if (Math.abs(cell.gx - gx) + Math.abs(cell.gy - gy) === 1) hasAdjacent = true;
+  }
+
+  return hasAdjacent ? { valid: true } : { valid: false, reason: 'not_adjacent' };
+}
+
+export function placeModule(
+  cells: readonly PlacedModule[],
+  gx: number,
+  gy: number,
+  moduleId: string,
+  catalog: readonly ModuleDefinition[] = DEFAULT_MODULES,
+): PlaceModuleResult {
+  const validation = validateModulePlacement(cells, gx, gy, moduleId, catalog);
+  if (!validation.valid) {
+    return { valid: false, reason: validation.reason, cells: cloneCells(cells) };
+  }
+  const def = getModuleDef(moduleId, catalog)!;
+  return {
+    valid: true,
+    cells: [...cloneCells(cells), { gx, gy, moduleId, hp: def.maxHp }],
+  };
+}
+
+/**
+ * 从核心 (0, 0) 出发执行四邻接 BFS，返回仍连通与失去连通（脱落）的模块集合。
+ */
+export function findDisconnectedCells(cells: readonly PlacedModule[]): {
+  connected: PlacedModule[];
+  detached: PlacedModule[];
+} {
+  const cellMap = new Map(cells.map((cell) => [cellKey(cell.gx, cell.gy), cell]));
+  const core = cellMap.get(cellKey(0, 0));
+  if (!core) return { connected: [], detached: cloneCells(cells) };
+
+  const visited = new Set<string>([cellKey(0, 0)]);
+  const queue: PlacedModule[] = [core];
+  const connected: PlacedModule[] = [];
+
+  for (let head = 0; head < queue.length; head++) {
+    const current = queue[head];
+    connected.push({ ...current });
+    for (const [dx, dy] of ORTHOGONAL_DIRS) {
+      const key = cellKey(current.gx + dx, current.gy + dy);
+      if (visited.has(key)) continue;
+      const neighbor = cellMap.get(key);
+      if (neighbor) {
+        visited.add(key);
+        queue.push(neighbor);
+      }
+    }
+  }
+
+  const detached = cells
+    .filter((cell) => !visited.has(cellKey(cell.gx, cell.gy)))
+    .map((cell) => ({ ...cell }));
+  return { connected, detached };
+}
+
+export function removeModule(cells: readonly PlacedModule[], gx: number, gy: number): RemoveModuleResult {
+  if (gx === 0 && gy === 0) {
+    return { removed: false, remainingCells: cloneCells(cells), detachedCells: [] };
+  }
+  const targetIndex = cells.findIndex((c) => c.gx === gx && c.gy === gy);
+  if (targetIndex === -1) {
+    return { removed: false, remainingCells: cloneCells(cells), detachedCells: [] };
+  }
+
+  const withoutTarget = cells.filter((_, idx) => idx !== targetIndex);
+  const { connected, detached } = findDisconnectedCells(withoutTarget);
+  return { removed: true, remainingCells: connected, detachedCells: detached };
+}
+
+export function calculateShipStats(
+  cells: readonly PlacedModule[],
+  catalog: readonly ModuleDefinition[] = DEFAULT_MODULES,
+): ShipStats {
+  const modMap = buildModuleMap(catalog);
+  let totalMass = 0;
+  let totalThrust = 0;
+  let powerBalance = 0;
+  let cargoCapacity = 0;
+  const weaponCells: PlacedModule[] = [];
+
+  for (const cell of cells) {
+    const def = modMap.get(cell.moduleId);
+    if (!def) throw new Error(`Unknown moduleId in shipCells: ${cell.moduleId}`);
+    totalMass += def.mass;
+    powerBalance += def.powerDelta;
+    totalThrust += def.stats.thrust ?? 0;
+    cargoCapacity += def.stats.cargoCapacity ?? 0;
+    if (def.category === 'weapon') weaponCells.push({ ...cell });
+  }
+
+  return { totalMass, totalThrust, powerBalance, cargoCapacity, weaponCells };
+}
+
+export function getPowerEfficiency(powerBalance: number): number {
+  return powerBalance < 0 ? 0.5 : 1;
+}
+
+/**
+ * 计算飞船围绕核心 (0, 0) 的外接圆半径（供 Arcade 圆形碰撞体动态更新）。
+ */
+export function calculateShipBoundingRadius(
+  cells: readonly PlacedModule[],
+  tileSize: number = TILE_SIZE,
+): number {
+  if (cells.length === 0) {
+    return tileSize * 0.75;
+  }
+  let maxRadius = 0;
+  for (const cell of cells) {
+    const r = Math.hypot((Math.abs(cell.gx) + 0.5) * tileSize, (Math.abs(cell.gy) + 0.5) * tileSize);
+    if (r > maxRadius) {
+      maxRadius = r;
+    }
+  }
+  return maxRadius;
+}
+
+/**
+ * 通过逆向旋转矩阵将世界坐标转换到飞船局部模块网格坐标 `(gx, gy)`。
+ */
+export function worldToShipGrid(
+  shipX: number,
+  shipY: number,
+  shipRotation: number,
+  worldX: number,
+  worldY: number,
+  tileSize: number = TILE_SIZE,
+): { gx: number; gy: number } {
+  const dx = worldX - shipX;
+  const dy = worldY - shipY;
+  const cos = Math.cos(shipRotation);
+  const sin = Math.sin(shipRotation);
+  const localX = dx * cos + dy * sin;
+  const localY = -dx * sin + dy * cos;
+  return {
+    gx: Math.round(localX / tileSize) || 0,
+    gy: Math.round(localY / tileSize) || 0,
+  };
+}
+
+/**
+ * 将飞船局部网格坐标 `(gx, gy)` 换算为当前旋转姿态下的世界坐标中心点。
+ */
+export function shipGridToWorld(
+  shipX: number,
+  shipY: number,
+  shipRotation: number,
+  gx: number,
+  gy: number,
+  tileSize: number = TILE_SIZE,
+): { x: number; y: number } {
+  const localX = gx * tileSize;
+  const localY = gy * tileSize;
+  const cos = Math.cos(shipRotation);
+  const sin = Math.sin(shipRotation);
+  return {
+    x: shipX + localX * cos - localY * sin,
+    y: shipY + localX * sin + localY * cos,
+  };
+}
+
+/**
+ * 对指定网格坐标模块造成伤害；若模块被摧毁，自动执行核心 BFS 断体分离。
+ */
+export function applyDamageToCell(
+  cells: readonly PlacedModule[],
+  gx: number,
+  gy: number,
+  damage: number,
+): DamageCellResult {
+  const targetIndex = cells.findIndex((c) => c.gx === gx && c.gy === gy);
+  if (targetIndex === -1) {
+    return { hit: false, destroyedCell: null, detachedCells: [], remainingCells: cloneCells(cells), coreDestroyed: false };
+  }
+  if (damage <= 0) {
+    return { hit: true, destroyedCell: null, detachedCells: [], remainingCells: cloneCells(cells), coreDestroyed: false };
+  }
+
+  const nextCells = cloneCells(cells);
+  const target = nextCells[targetIndex];
+  target.hp = Math.max(0, target.hp - damage);
+  if (target.hp > 0) {
+    return { hit: true, destroyedCell: null, detachedCells: [], remainingCells: nextCells, coreDestroyed: false };
+  }
+
+  const destroyedCell = { ...target };
+  const survivors = nextCells.filter((_, idx) => idx !== targetIndex);
+  if (gx === 0 && gy === 0) {
+    return { hit: true, destroyedCell, detachedCells: survivors, remainingCells: [], coreDestroyed: true };
+  }
+
+  const { connected, detached } = findDisconnectedCells(survivors);
+  return { hit: true, destroyedCell, detachedCells: detached, remainingCells: connected, coreDestroyed: false };
+}

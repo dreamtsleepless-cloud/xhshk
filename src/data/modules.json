@@ -1,0 +1,68 @@
+[
+  {
+    "id": "core_mk1",
+    "name": "逃生舱核心",
+    "category": "core",
+    "mass": 10,
+    "maxHp": 100,
+    "powerDelta": 10,
+    "cost": 0,
+    "color": "#38bdf8",
+    "stats": { "turnRate": 2.4 }
+  },
+  {
+    "id": "hull_scrap",
+    "name": "废铁装甲块",
+    "category": "hull",
+    "mass": 6,
+    "maxHp": 90,
+    "powerDelta": 0,
+    "cost": 40,
+    "color": "#64748b",
+    "stats": {}
+  },
+  {
+    "id": "thruster_ion",
+    "name": "离子推进器",
+    "category": "thruster",
+    "mass": 4,
+    "maxHp": 45,
+    "powerDelta": -3,
+    "cost": 80,
+    "color": "#f97316",
+    "stats": { "thrust": 160 }
+  },
+  {
+    "id": "weapon_pulse",
+    "name": "脉冲激光炮",
+    "category": "weapon",
+    "mass": 5,
+    "maxHp": 50,
+    "powerDelta": -4,
+    "cost": 120,
+    "color": "#ef4444",
+    "stats": { "damage": 18, "fireRateMs": 320, "range": 520, "projectileSpeed": 720 }
+  },
+  {
+    "id": "cargo_pod",
+    "name": "扩展货舱",
+    "category": "cargo",
+    "mass": 5,
+    "maxHp": 55,
+    "powerDelta": 0,
+    "cost": 70,
+    "color": "#eab308",
+    "stats": { "cargoCapacity": 12 }
+  },
+  {
+    "id": "reactor_mini",
+    "name": "微型裂变堆",
+    "category": "reactor",
+    "mass": 8,
+    "maxHp": 60,
+    "powerDelta": 15,
+    "cost": 150,
+    "color": "#22c55e",
+    "stats": { "explosionDamage": 40 }
+  }
+]

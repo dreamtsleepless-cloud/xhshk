@@ -1,0 +1,42 @@
+import Phaser from 'phaser';
+import './style.css';
+import './dock.css';
+import { SpaceScene } from './game/scenes/SpaceScene';
+import { DockModal } from './ui/DockModal';
+import { HudOverlay } from './ui/HudOverlay';
+
+const gameRoot = document.getElementById('game-root');
+const uiRoot = document.getElementById('ui-root');
+
+if (!gameRoot || !uiRoot) {
+  throw new Error('Missing #game-root or #ui-root mount element');
+}
+
+const hudOverlay = new HudOverlay(uiRoot);
+const dockModal = new DockModal(uiRoot);
+
+const game = new Phaser.Game({
+  type: Phaser.AUTO,
+  parent: gameRoot,
+  backgroundColor: '#050814',
+  scale: {
+    mode: Phaser.Scale.RESIZE,
+    autoCenter: Phaser.Scale.CENTER_BOTH,
+    width: window.innerWidth,
+    height: window.innerHeight,
+  },
+  physics: {
+    default: 'arcade',
+    arcade: {
+      gravity: { x: 0, y: 0 },
+      debug: false,
+    },
+  },
+  scene: [SpaceScene],
+});
+
+window.addEventListener('beforeunload', () => {
+  dockModal.destroy();
+  hudOverlay.destroy();
+  game.destroy(true);
+});

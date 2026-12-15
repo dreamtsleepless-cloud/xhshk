@@ -1,0 +1,222 @@
+import { describe, expect, it } from 'vitest';
+import {
+  applyDamageToCell,
+  calculateShipBoundingRadius,
+  calculateShipStats,
+  createShipFromBlueprint,
+  findDisconnectedCells,
+  getBlueprintCatalog,
+  getModuleCatalog,
+  getPowerEfficiency,
+  placeModule,
+  removeModule,
+  shipGridToWorld,
+  validateModulePlacement,
+  worldToShipGrid,
+} from '../src/core/shipGrid';
+
+describe('shipGrid', () => {
+  it('loads all 6 module categories and 3 valid blueprints', () => {
+    const categories = new Set(getModuleCatalog().map((m) => m.category));
+    expect(categories).toEqual(new Set(['core', 'hull', 'thruster', 'weapon', 'cargo', 'reactor']));
+
+    const blueprints = getBlueprintCatalog();
+    expect(blueprints.map((b) => b.id)).toEqual(['player_starter', 'pirate_raider', 'pirate_frigate']);
+
+    for (const bp of blueprints) {
+      const cells = createShipFromBlueprint(bp.id);
+      const { connected, detached } = findDisconnectedCells(cells);
+      expect(detached).toEqual([]);
+      expect(connected).toHaveLength(cells.length);
+    }
+  });
+
+  it('validates module placement: 4-adjacent, no overlap, core restricted, integer coords', () => {
+    const starter = createShipFromBlueprint('player_starter');
+
+    // 四邻接合法位置
+    expect(validateModulePlacement(starter, -1, 0, 'hull_scrap')).toEqual({ valid: true });
+    expect(validateModulePlacement(starter, 2, 0, 'cargo_pod')).toEqual({ valid: true });
+
+    // 与已有模块重叠
+    expect(validateModulePlacement(starter, 0, 0, 'hull_scrap')).toEqual({
+      valid: false,
+      reason: 'occupied',
+    });
+    expect(validateModulePlacement(starter, 1, 0, 'hull_scrap')).toEqual({
+      valid: false,
+      reason: 'occupied',
+    });
+
+    // 仅斜角相邻或完全孤立 -> 拒绝
+    const singleCore = [{ gx: 0, gy: 0, moduleId: 'core_mk1', hp: 100 }];
+    expect(validateModulePlacement(singleCore, -1, -1, 'hull_scrap')).toEqual({
+      valid: false,
+      reason: 'not_adjacent',
+    });
+    expect(validateModulePlacement(starter, 2, 1, 'hull_scrap')).toEqual({
+      valid: false,
+      reason: 'not_adjacent',
+    });
+    expect(validateModulePlacement(starter, 5, 5, 'hull_scrap')).toEqual({
+      valid: false,
+      reason: 'not_adjacent',
+    });
+
+    // 不允许放置第二个核心
+    expect(validateModulePlacement(starter, -1, 0, 'core_mk1')).toEqual({
+      valid: false,
+      reason: 'core_restricted',
+    });
+
+    // 非整数坐标与未知模块
+    expect(validateModulePlacement(starter, 1.5, 0, 'hull_scrap')).toEqual({
+      valid: false,
+      reason: 'invalid_coords',
+    });
+    expect(validateModulePlacement(starter, -1, 0, 'non_existent')).toEqual({
+      valid: false,
+      reason: 'unknown_module',
+    });
+
+    // placeModule 保持输入不可变
+    const snapshot = structuredClone(starter);
+    const placed = placeModule(starter, -1, 0, 'hull_scrap');
+    expect(placed.valid).toBe(true);
+    expect(placed.cells).toHaveLength(5);
+    expect(starter).toEqual(snapshot);
+  });
+
+  it('calculates ShipStats and power efficiency accurately', () => {
+    const starter = createShipFromBlueprint('player_starter');
+    const stats = calculateShipStats(starter);
+
+    // core_mk1(10, +10) + weapon_pulse(5, -4) + thruster_ion(4, -3, thrust 160) + cargo_pod(5, 0, cap 12)
+    expect(stats.totalMass).toBe(24);
+    expect(stats.totalThrust).toBe(160);
+    expect(stats.powerBalance).toBe(3);
+    expect(stats.cargoCapacity).toBe(12);
+    expect(stats.weaponCells).toHaveLength(1);
+    expect(stats.weaponCells[0]).toMatchObject({ gx: 0, gy: -1, moduleId: 'weapon_pulse' });
+    expect(getPowerEfficiency(stats.powerBalance)).toBe(1);
+
+    // 额外安装 1 门脉冲激光炮（powerDelta = -4），总电力变为 -1，效率减半
+    const overloaded = placeModule(starter, -1, 0, 'weapon_pulse').cells;
+    const overloadedStats = calculateShipStats(overloaded);
+    expect(overloadedStats.powerBalance).toBe(-1);
+    expect(getPowerEfficiency(overloadedStats.powerBalance)).toBe(0.5);
+  });
+
+  it('detaches entire multi-cell tail when ship waist is destroyed (BFS detachment)', () => {
+    // pirate_frigate 通过单格腰部 (0, 1) 连接尾部 4 个模块：(0,2), (-1,2), (1,2), (0,3)
+    const frigate = createShipFromBlueprint('pirate_frigate');
+    const beforeSnapshot = structuredClone(frigate);
+
+    // 先擦伤但不摧毁腰部
+    const chipped = applyDamageToCell(frigate, 0, 1, 40);
+    expect(chipped.hit).toBe(true);
+    expect(chipped.destroyedCell).toBeNull();
+    expect(chipped.detachedCells).toEqual([]);
+    expect(chipped.remainingCells).toHaveLength(12);
+    expect(chipped.coreDestroyed).toBe(false);
+    expect(frigate).toEqual(beforeSnapshot); // 输入数组保持不可变
+
+    // 再给予致命伤害击穿腰部 (0, 1)（剩余 HP 50，受击 60）
+    const severed = applyDamageToCell(chipped.remainingCells, 0, 1, 60);
+    expect(severed.hit).toBe(true);
+    expect(severed.coreDestroyed).toBe(false);
+    expect(severed.destroyedCell).toMatchObject({ gx: 0, gy: 1, moduleId: 'hull_scrap', hp: 0 });
+
+    // 尾部 4 个模块同时脱落
+    const detachedCoords = severed.detachedCells
+      .map((c) => `${c.gx},${c.gy}:${c.moduleId}`)
+      .sort();
+    expect(detachedCoords).toEqual([
+      '-1,2:thruster_ion',
+      '0,2:reactor_mini',
+      '0,3:cargo_pod',
+      '1,2:thruster_ion',
+    ]);
+
+    // 船头剩余 7 格仍与核心 (0, 0) 保持连通
+    expect(severed.remainingCells).toHaveLength(7);
+    expect(severed.remainingCells.some((c) => c.gx === 0 && c.gy === 0)).toBe(true);
+  });
+
+  it('keeps tail attached when an alternate bridge exists, and detaches only after last bridge breaks', () => {
+    const frigate = createShipFromBlueprint('pirate_frigate');
+    // 在 (1, 1) 加装辅助装甲桥，形成两条通往尾部的路径：(0,1) 与 (1,1)
+    const reinforced = placeModule(frigate, 1, 1, 'hull_scrap').cells;
+
+    // 打断 (0, 1) 时，尾部经由 (1,0) -> (1,1) -> (1,2) 仍连通核心
+    const step1 = applyDamageToCell(reinforced, 0, 1, 999);
+    expect(step1.detachedCells).toEqual([]);
+    expect(step1.remainingCells).toHaveLength(12);
+
+    // 再打断备用桥 (1, 1)，尾部 4 块全部脱落
+    const step2 = applyDamageToCell(step1.remainingCells, 1, 1, 999);
+    expect(step2.detachedCells).toHaveLength(4);
+    expect(step2.remainingCells).toHaveLength(7);
+  });
+
+  it('marks coreDestroyed and detaches all surviving cells when (0, 0) is destroyed', () => {
+    const starter = createShipFromBlueprint('player_starter');
+    const result = applyDamageToCell(starter, 0, 0, 100);
+
+    expect(result.hit).toBe(true);
+    expect(result.coreDestroyed).toBe(true);
+    expect(result.destroyedCell).toMatchObject({ gx: 0, gy: 0, moduleId: 'core_mk1', hp: 0 });
+    expect(result.remainingCells).toEqual([]);
+    expect(result.detachedCells).toHaveLength(3);
+  });
+
+  it('prevents removing core (0, 0) and detaches orphans when removing bridge module', () => {
+    const frigate = createShipFromBlueprint('pirate_frigate');
+
+    const coreAttempt = removeModule(frigate, 0, 0);
+    expect(coreAttempt.removed).toBe(false);
+    expect(coreAttempt.remainingCells).toHaveLength(12);
+
+    const waistRemoved = removeModule(frigate, 0, 1);
+    expect(waistRemoved.removed).toBe(true);
+    expect(waistRemoved.detachedCells).toHaveLength(4);
+    expect(waistRemoved.remainingCells).toHaveLength(7);
+  });
+
+  it('computes dynamic bounding radius from ship grid footprint', () => {
+    expect(calculateShipBoundingRadius([])).toBe(18);
+    expect(calculateShipBoundingRadius([{ gx: 0, gy: 0, moduleId: 'core_mk1', hp: 100 }])).toBeCloseTo(
+      Math.hypot(12, 12),
+    );
+    const starter = createShipFromBlueprint('player_starter');
+    // 最大外角格子 (±1, 0) 或 (0, ±1) -> (1.5*24, 0.5*24) = (36, 12)
+    expect(calculateShipBoundingRadius(starter)).toBeCloseTo(Math.hypot(36, 12));
+    const frigate = createShipFromBlueprint('pirate_frigate');
+    // (0, 3) 最远 -> (0.5*24, 3.5*24) = (12, 84)
+    expect(calculateShipBoundingRadius(frigate)).toBeCloseTo(Math.hypot(12, 84));
+  });
+
+  it('transforms between world coordinates and rotated ship grid coordinates accurately', () => {
+    const shipX = 320;
+    const shipY = -180;
+
+    // 0 度朝向：局部 (0, -1) 在世界上方 (320, -204)
+    expect(worldToShipGrid(shipX, shipY, 0, 320, -204)).toEqual({ gx: 0, gy: -1 });
+    expect(worldToShipGrid(shipX, shipY, 0, 328, -196)).toEqual({ gx: 0, gy: -1 });
+
+    // 顺时针旋转 90 度：局部 (0, -1) 转向世界右侧 (+X) -> (344, -180)
+    const rot90 = Math.PI / 2;
+    const worldForward = shipGridToWorld(shipX, shipY, rot90, 0, -1);
+    expect(worldForward.x).toBeCloseTo(344);
+    expect(worldForward.y).toBeCloseTo(-180);
+    expect(worldToShipGrid(shipX, shipY, rot90, worldForward.x, worldForward.y)).toEqual({ gx: 0, gy: -1 });
+
+    // 任意角度往返换算一致性
+    const arbitraryRot = 1.17;
+    const worldCell = shipGridToWorld(shipX, shipY, arbitraryRot, -1, 2);
+    expect(worldToShipGrid(shipX, shipY, arbitraryRot, worldCell.x + 3, worldCell.y - 4)).toEqual({
+      gx: -1,
+      gy: 2,
+    });
+  });
+});

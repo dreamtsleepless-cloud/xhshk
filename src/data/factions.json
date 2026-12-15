@@ -1,0 +1,86 @@
+[
+  {
+    "id": "free_miners",
+    "name": "自由矿工联盟",
+    "description": "活跃在碎星带边缘的独立采矿行会，盛产废金属与燃料，但缺少医疗与精密电子设备。",
+    "color": "#f59e0b",
+    "specialties": ["scrap_metal", "fuel_cell"],
+    "shortages": ["medkit", "pulse_chip"],
+    "station": {
+      "id": "station_miners_outpost",
+      "name": "铁锈采矿站",
+      "x": -1400,
+      "y": -900,
+      "targetInventory": {
+        "scrap_metal": 80,
+        "fuel_cell": 50,
+        "medkit": 30,
+        "pulse_chip": 25,
+        "contraband_powder": 15
+      },
+      "initialInventory": {
+        "scrap_metal": 140,
+        "fuel_cell": 85,
+        "medkit": 10,
+        "pulse_chip": 8,
+        "contraband_powder": 15
+      }
+    }
+  },
+  {
+    "id": "star_guild",
+    "name": "星际商会",
+    "description": "掌控核心星域航道的商业联合体，擅长制造医疗包与脉冲芯片，大量收购原材料与黑市货物。",
+    "color": "#38bdf8",
+    "specialties": ["medkit", "pulse_chip"],
+    "shortages": ["scrap_metal", "fuel_cell", "contraband_powder"],
+    "station": {
+      "id": "station_guild_hub",
+      "name": "天秤商贸港",
+      "x": 1500,
+      "y": -600,
+      "targetInventory": {
+        "scrap_metal": 60,
+        "fuel_cell": 50,
+        "medkit": 50,
+        "pulse_chip": 40,
+        "contraband_powder": 10
+      },
+      "initialInventory": {
+        "scrap_metal": 20,
+        "fuel_cell": 18,
+        "medkit": 90,
+        "pulse_chip": 72,
+        "contraband_powder": 3
+      }
+    }
+  },
+  {
+    "id": "red_star_mercs",
+    "name": "红星佣兵团",
+    "description": "盘踞深空南侧的武装佣兵组织，自产违禁火药，长期高价采购燃料电池与战地医疗包。",
+    "color": "#ef4444",
+    "specialties": ["contraband_powder"],
+    "shortages": ["medkit", "fuel_cell"],
+    "station": {
+      "id": "station_red_star_fort",
+      "name": "赤星武装堡垒",
+      "x": 200,
+      "y": 1400,
+      "targetInventory": {
+        "scrap_metal": 40,
+        "fuel_cell": 45,
+        "medkit": 35,
+        "pulse_chip": 30,
+        "contraband_powder": 40
+      },
+      "initialInventory": {
+        "scrap_metal": 45,
+        "fuel_cell": 14,
+        "medkit": 10,
+        "pulse_chip": 28,
+        "contraband_powder": 75
+      }
+    }
+  }
+]

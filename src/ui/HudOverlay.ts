@@ -1,0 +1,289 @@
+import { eventBus } from '../core/eventBus';
+import type {
+  DockHint,
+  HudTelemetryPayload,
+  PlayerDestroyedPayload,
+  StationBeacon,
+  ToastPayload,
+  WorldNewsEvent,
+} from '../core/types';
+
+interface StationIndicatorRefs {
+  root: HTMLDivElement;
+  arrow: HTMLSpanElement;
+  label: HTMLSpanElement;
+}
+
+const EDGE_INSET = 46;
+
+export class HudOverlay {
+  private readonly root: HTMLDivElement;
+  private readonly creditsEl: HTMLSpanElement;
+  private readonly coreHpEl: HTMLSpanElement;
+  private readonly coreBarEl: HTMLDivElement;
+  private readonly powerEl: HTMLSpanElement;
+  private readonly massThrustEl: HTMLSpanElement;
+  private readonly cargoEl: HTMLSpanElement;
+  private readonly cargoBarEl: HTMLDivElement;
+  private readonly warehouseEl: HTMLSpanElement;
+  private readonly piratesEl: HTMLSpanElement;
+  private readonly speedZoomEl: HTMLSpanElement;
+  private readonly indicatorLayer: HTMLDivElement;
+  private readonly toastStack: HTMLDivElement;
+  private readonly newsBanner: HTMLDivElement;
+  private readonly dockPrompt: HTMLDivElement;
+  private readonly crashOverlay: HTMLDivElement;
+  private readonly crashSummaryEl: HTMLParagraphElement;
+  private readonly restartBtn: HTMLButtonElement;
+  private readonly resetSaveBtn: HTMLButtonElement;
+  private readonly indicators = new Map<string, StationIndicatorRefs>();
+  private readonly unsubscribers: Array<() => void> = [];
+  private newsTimer?: number;
+
+  constructor(mountEl: HTMLElement) {
+    this.root = document.createElement('div');
+    this.root.className = 'hud-layer';
+    this.root.innerHTML = `
+      <section class="hud-card" aria-label="飞船状态面板">
+        <div class="hud-header">
+          <span class="hud-title">星海拾荒客</span>
+          <div class="hud-header-actions">
+            <span class="hud-badge">MK-I</span>
+            <button type="button" class="hud-reset-btn" data-action="resetSave">重置存档</button>
+          </div>
+        </div>
+        <div class="hud-grid">
+          <div class="hud-row">
+            <span class="hud-label">核心耐久</span>
+            <span class="hud-value" data-field="coreHp">100 / 100</span>
+          </div>
+          <div class="hud-bar-track"><div class="hud-core-fill" data-field="coreBar"></div></div>
+          <div class="hud-row">
+            <span class="hud-label">金币</span>
+            <span class="hud-value hud-credits" data-field="credits">0 CR</span>
+          </div>
+          <div class="hud-row">
+            <span class="hud-label">电力平衡</span>
+            <span class="hud-value" data-field="power">+0</span>
+          </div>
+          <div class="hud-row">
+            <span class="hud-label">质量 / 推力</span>
+            <span class="hud-value" data-field="massThrust">0t / 0kN</span>
+          </div>
+          <div class="hud-row">
+            <span class="hud-label">货舱占用</span>
+            <span class="hud-value" data-field="cargo">0 / 0</span>
+          </div>
+          <div class="hud-bar-track"><div class="hud-cargo-fill" data-field="cargoBar"></div></div>
+          <div class="hud-row">
+            <span class="hud-label">模块仓库 / 附近海盗</span>
+            <span class="hud-value"><span data-field="warehouse">0</span> / <span data-field="pirates">0</span></span>
+          </div>
+        </div>
+        <div class="hud-footer"><span data-field="speedZoom">航速 0 · 1.00x</span></div>
+      </section>
+      <div class="news-banner" data-layer="newsBanner"></div>
+      <div class="toast-stack" data-layer="toasts"></div>
+      <div class="dock-prompt" data-layer="dockPrompt"></div>
+      <div class="hud-controls">
+        W/S 推进/倒车 · 鼠标 瞄准 · 左键 开火 · E 强化磁吸 · F 停靠空间站 · Space 刹车 · 滚轮 缩放
+      </div>
+      <div class="station-indicators" data-layer="indicators"></div>
+      <div class="crash-modal" data-layer="crashModal" role="dialog" aria-modal="true">
+        <div class="crash-card">
+          <h2 class="crash-title">飞船坠毁</h2>
+          <p class="crash-summary" data-field="crashSummary"></p>
+          <button type="button" class="crash-restart-btn" data-action="restart">重新开始</button>
+        </div>
+      </div>
+    `;
+
+    mountEl.appendChild(this.root);
+
+    this.creditsEl = this.root.querySelector('[data-field="credits"]')!;
+    this.coreHpEl = this.root.querySelector('[data-field="coreHp"]')!;
+    this.coreBarEl = this.root.querySelector('[data-field="coreBar"]')!;
+    this.powerEl = this.root.querySelector('[data-field="power"]')!;
+    this.massThrustEl = this.root.querySelector('[data-field="massThrust"]')!;
+    this.cargoEl = this.root.querySelector('[data-field="cargo"]')!;
+    this.cargoBarEl = this.root.querySelector('[data-field="cargoBar"]')!;
+    this.warehouseEl = this.root.querySelector('[data-field="warehouse"]')!;
+    this.piratesEl = this.root.querySelector('[data-field="pirates"]')!;
+    this.speedZoomEl = this.root.querySelector('[data-field="speedZoom"]')!;
+    this.indicatorLayer = this.root.querySelector('[data-layer="indicators"]')!;
+    this.toastStack = this.root.querySelector('[data-layer="toasts"]')!;
+    this.newsBanner = this.root.querySelector('[data-layer="newsBanner"]')!;
+    this.dockPrompt = this.root.querySelector('[data-layer="dockPrompt"]')!;
+    this.crashOverlay = this.root.querySelector('[data-layer="crashModal"]')!;
+    this.crashSummaryEl = this.root.querySelector('[data-field="crashSummary"]')!;
+    this.restartBtn = this.root.querySelector('[data-action="restart"]')!;
+    this.resetSaveBtn = this.root.querySelector('[data-action="resetSave"]')!;
+
+    this.restartBtn.addEventListener('click', this.handleRestart);
+    this.resetSaveBtn.addEventListener('click', this.handleResetSave);
+
+    this.unsubscribers.push(
+      eventBus.on('hud:update', (payload) => this.render(payload)),
+      eventBus.on('ui:toast', (toast) => this.pushToast(toast)),
+      eventBus.on('world:news', (news) => this.showWorldNews(news)),
+      eventBus.on('player:destroyed', (summary) => this.showCrashModal(summary)),
+    );
+  }
+
+  private readonly handleRestart = (): void => {
+    this.crashOverlay.classList.remove('is-visible');
+    this.toastStack.innerHTML = '';
+    eventBus.emit('game:restart', undefined);
+  };
+
+  private readonly handleResetSave = (): void => {
+    this.crashOverlay.classList.remove('is-visible');
+    this.toastStack.innerHTML = '';
+    eventBus.emit('game:reset-save', undefined);
+    this.pushToast({ message: '存档已重置，重新启航', level: 'info' });
+  };
+
+  private render(data: HudTelemetryPayload): void {
+    const { stats } = data;
+    this.creditsEl.textContent = `${data.credits} CR`;
+
+    this.coreHpEl.textContent = `${data.coreHp} / ${data.coreMaxHp}`;
+    const hpPct =
+      data.coreMaxHp > 0 ? Math.max(0, Math.min(100, Math.round((data.coreHp / data.coreMaxHp) * 100))) : 0;
+    this.coreBarEl.style.width = `${hpPct}%`;
+    this.coreHpEl.className = `hud-value ${hpPct <= 35 ? 'is-danger' : 'is-ok'}`;
+
+    const powerSign = stats.powerBalance > 0 ? '+' : '';
+    this.powerEl.textContent =
+      stats.powerBalance < 0 ? `${stats.powerBalance} (效率50%)` : `${powerSign}${stats.powerBalance}`;
+    this.powerEl.className = `hud-value ${stats.powerBalance < 0 ? 'is-danger' : 'is-ok'}`;
+
+    const twr = stats.totalMass > 0 ? (stats.totalThrust / stats.totalMass).toFixed(1) : '0.0';
+    this.massThrustEl.textContent = `${stats.totalMass}t / ${stats.totalThrust}kN (${twr})`;
+
+    this.cargoEl.textContent = `${data.usedCargo} / ${stats.cargoCapacity}`;
+    const cargoPct =
+      stats.cargoCapacity > 0 ? Math.min(100, Math.round((data.usedCargo / stats.cargoCapacity) * 100)) : 0;
+    this.cargoBarEl.style.width = `${cargoPct}%`;
+
+    this.warehouseEl.textContent = String(data.warehouseCount);
+    this.piratesEl.textContent = String(data.activePirates);
+    this.speedZoomEl.textContent = `航速 ${Math.round(data.speed)} · ${data.zoom.toFixed(2)}x`;
+
+    this.renderDockPrompt(data.dockHint);
+    this.renderStationIndicators(data);
+  }
+
+  private renderDockPrompt(hint: DockHint | null): void {
+    if (!hint) {
+      this.dockPrompt.classList.remove('is-visible', 'is-warn');
+      return;
+    }
+    this.dockPrompt.classList.add('is-visible');
+    this.dockPrompt.classList.toggle('is-warn', hint.speedTooHigh);
+    this.dockPrompt.textContent = hint.canDock
+      ? `按 F 键停靠空间站 · ${hint.stationName}`
+      : `接近 ${hint.stationName} · 请按 Space 减速后再按 F 停靠`;
+  }
+
+  private showWorldNews(news: WorldNewsEvent): void {
+    if (this.newsTimer) window.clearTimeout(this.newsTimer);
+    this.newsBanner.textContent = `[星域快讯] ${news.headline}`;
+    this.newsBanner.className = `news-banner is-visible is-${news.direction}`;
+    this.newsTimer = window.setTimeout(() => {
+      this.newsBanner.classList.remove('is-visible');
+    }, 7000);
+  }
+
+  private pushToast(toast: ToastPayload): void {
+    const el = document.createElement('div');
+    el.className = `toast-item is-${toast.level ?? 'info'}`;
+    el.textContent = toast.message;
+    this.toastStack.appendChild(el);
+    while (this.toastStack.children.length > 4) this.toastStack.firstElementChild?.remove();
+    window.setTimeout(() => {
+      el.classList.add('is-fading');
+      window.setTimeout(() => el.remove(), 220);
+    }, 2200);
+  }
+
+  private showCrashModal(summary: PlayerDestroyedPayload): void {
+    this.crashSummaryEl.textContent = `击毁海盗 ${summary.destroyedPirates} 艘 · 回收模块 ${summary.collectedModules} 个 · 结余 ${summary.credits} CR`;
+    this.crashOverlay.classList.add('is-visible');
+  }
+
+  private renderStationIndicators(data: HudTelemetryPayload): void {
+    const vw = data.viewportWidth;
+    const vh = data.viewportHeight;
+    if (vw <= EDGE_INSET * 2 || vh <= EDGE_INSET * 2) return;
+
+    const halfW = vw * 0.5;
+    const halfH = vh * 0.5;
+    const maxOffsetX = halfW - EDGE_INSET;
+    const maxOffsetY = halfH - EDGE_INSET;
+
+    for (const station of data.stations) {
+      const refs = this.ensureIndicator(station);
+      const screenX = halfW + (station.x - data.cameraCenterX) * data.zoom;
+      const screenY = halfH + (station.y - data.cameraCenterY) * data.zoom;
+      const distance = Math.round(Math.hypot(station.x - data.shipX, station.y - data.shipY));
+
+      if (
+        screenX >= EDGE_INSET &&
+        screenX <= vw - EDGE_INSET &&
+        screenY >= EDGE_INSET &&
+        screenY <= vh - EDGE_INSET
+      ) {
+        refs.root.style.display = 'none';
+        continue;
+      }
+
+      const dx = screenX - halfW;
+      const dy = screenY - halfH;
+      const angle = Math.atan2(dy, dx);
+      const cos = Math.cos(angle);
+      const sin = Math.sin(angle);
+      const edgeDist = Math.min(
+        Math.abs(cos) > 1e-5 ? maxOffsetX / Math.abs(cos) : Number.POSITIVE_INFINITY,
+        Math.abs(sin) > 1e-5 ? maxOffsetY / Math.abs(sin) : Number.POSITIVE_INFINITY,
+      );
+
+      refs.root.style.display = 'flex';
+      refs.root.style.transform = `translate3d(${(halfW + cos * edgeDist).toFixed(1)}px, ${(halfH + sin * edgeDist).toFixed(1)}px, 0) translate(-50%, -50%)`;
+      refs.arrow.style.transform = `rotate(${((angle * 180) / Math.PI + 90).toFixed(1)}deg)`;
+      refs.label.textContent = `${station.name} · ${distance}m`;
+    }
+  }
+
+  private ensureIndicator(station: StationBeacon): StationIndicatorRefs {
+    const existing = this.indicators.get(station.id);
+    if (existing) return existing;
+
+    const root = document.createElement('div');
+    root.className = 'station-indicator';
+    root.style.setProperty('--station-color', station.color);
+
+    const arrow = document.createElement('span');
+    arrow.className = 'station-arrow';
+    arrow.textContent = '▲';
+
+    const label = document.createElement('span');
+    label.className = 'station-label';
+    root.append(arrow, label);
+    this.indicatorLayer.appendChild(root);
+
+    const refs = { root, arrow, label };
+    this.indicators.set(station.id, refs);
+    return refs;
+  }
+
+  destroy(): void {
+    if (this.newsTimer) window.clearTimeout(this.newsTimer);
+    this.restartBtn.removeEventListener('click', this.handleRestart);
+    this.resetSaveBtn.removeEventListener('click', this.handleResetSave);
+    for (const unsub of this.unsubscribers) unsub();
+    this.unsubscribers.length = 0;
+    this.root.remove();
+    this.indicators.clear();
+  }
+}

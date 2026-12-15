@@ -1,0 +1,47 @@
+[
+  {
+    "id": "scrap_metal",
+    "name": "废金属",
+    "basePrice": 18,
+    "volume": 1,
+    "illegal": false,
+    "color": "#94a3b8",
+    "description": "从星际残骸中拆解的回收合金，矿区产量丰富但商业枢纽长期紧缺。"
+  },
+  {
+    "id": "fuel_cell",
+    "name": "燃料电池",
+    "basePrice": 45,
+    "volume": 1,
+    "illegal": false,
+    "color": "#f59e0b",
+    "description": "标准离子推进器高能电池组，武装据点与货运航线的消耗大户。"
+  },
+  {
+    "id": "medkit",
+    "name": "医疗包",
+    "basePrice": 80,
+    "volume": 1,
+    "illegal": false,
+    "color": "#10b981",
+    "description": "零重力急救药剂与纳米修复贴片，高风险矿区与佣兵团急需品。"
+  },
+  {
+    "id": "pulse_chip",
+    "name": "脉冲芯片",
+    "basePrice": 140,
+    "volume": 1,
+    "illegal": false,
+    "color": "#38bdf8",
+    "description": "精密飞控与火控微处理器，由星际商会实验室批量供应。"
+  },
+  {
+    "id": "contraband_powder",
+    "name": "违禁火药",
+    "basePrice": 210,
+    "volume": 1,
+    "illegal": true,
+    "color": "#ef4444",
+    "description": "高能军用推进剂与爆破装药，仅在黑市与武装派系间暗中流通。"
+  }
+]

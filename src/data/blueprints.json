@@ -1,0 +1,48 @@
+[
+  {
+    "id": "player_starter",
+    "name": "拾荒者一号",
+    "role": "player",
+    "tier": 1,
+    "cells": [
+      { "gx": 0, "gy": 0, "moduleId": "core_mk1" },
+      { "gx": 0, "gy": -1, "moduleId": "weapon_pulse" },
+      { "gx": 0, "gy": 1, "moduleId": "thruster_ion" },
+      { "gx": 1, "gy": 0, "moduleId": "cargo_pod" }
+    ]
+  },
+  {
+    "id": "pirate_raider",
+    "name": "劫掠轻艇",
+    "role": "pirate",
+    "tier": 1,
+    "cells": [
+      { "gx": 0, "gy": 0, "moduleId": "core_mk1" },
+      { "gx": 0, "gy": -1, "moduleId": "weapon_pulse" },
+      { "gx": -1, "gy": 0, "moduleId": "hull_scrap" },
+      { "gx": 1, "gy": 0, "moduleId": "hull_scrap" },
+      { "gx": 0, "gy": 1, "moduleId": "thruster_ion" },
+      { "gx": -1, "gy": 1, "moduleId": "cargo_pod" }
+    ]
+  },
+  {
+    "id": "pirate_frigate",
+    "name": "铁爪护卫舰",
+    "role": "pirate",
+    "tier": 2,
+    "cells": [
+      { "gx": 0, "gy": 0, "moduleId": "core_mk1" },
+      { "gx": 0, "gy": -1, "moduleId": "hull_scrap" },
+      { "gx": -1, "gy": -1, "moduleId": "weapon_pulse" },
+      { "gx": 1, "gy": -1, "moduleId": "weapon_pulse" },
+      { "gx": 0, "gy": -2, "moduleId": "weapon_pulse" },
+      { "gx": -1, "gy": 0, "moduleId": "hull_scrap" },
+      { "gx": 1, "gy": 0, "moduleId": "hull_scrap" },
+      { "gx": 0, "gy": 1, "moduleId": "hull_scrap" },
+      { "gx": 0, "gy": 2, "moduleId": "reactor_mini" },
+      { "gx": -1, "gy": 2, "moduleId": "thruster_ion" },
+      { "gx": 1, "gy": 2, "moduleId": "thruster_ion" },
+      { "gx": 0, "gy": 3, "moduleId": "cargo_pod" }
+    ]
+  }
+]

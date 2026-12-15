@@ -1,0 +1,267 @@
+import commoditiesData from '../data/commodities.json';
+import factionsData from '../data/factions.json';
+import { calculateShipStats } from './shipGrid';
+import type {
+  CommodityDefinition,
+  FactionDefinition,
+  PlayerState,
+  StationState,
+  TradeQuote,
+  TradeResult,
+} from './types';
+
+export const MIN_PRICE_MULTIPLIER = 0.4;
+export const MAX_PRICE_MULTIPLIER = 2.8;
+
+const DEFAULT_COMMODITIES = commoditiesData as CommodityDefinition[];
+const DEFAULT_FACTIONS = factionsData as FactionDefinition[];
+
+export function getCommodityCatalog(): readonly CommodityDefinition[] {
+  return DEFAULT_COMMODITIES;
+}
+
+export function getCommodityDef(
+  commodityId: string,
+  catalog: readonly CommodityDefinition[] = DEFAULT_COMMODITIES,
+): CommodityDefinition | undefined {
+  return catalog.find((c) => c.id === commodityId);
+}
+
+export function getFactions(): readonly FactionDefinition[] {
+  return DEFAULT_FACTIONS;
+}
+
+export function createInitialStations(
+  factions: readonly FactionDefinition[] = DEFAULT_FACTIONS,
+): StationState[] {
+  return factions.map((faction) => ({
+    id: faction.station.id,
+    name: faction.station.name,
+    factionId: faction.id,
+    x: faction.station.x,
+    y: faction.station.y,
+    inventory: { ...faction.station.initialInventory },
+    targetInventory: { ...faction.station.targetInventory },
+  }));
+}
+
+/**
+ * 计算库存供需倍率：基准库存 / 当前库存，严格限制在 [0.4, 2.8] 区间。
+ */
+export function calculateDynamicMultiplier(inventory: number, targetInventory: number): number {
+  if (inventory <= 0) {
+    return MAX_PRICE_MULTIPLIER;
+  }
+  if (targetInventory <= 0) {
+    return MIN_PRICE_MULTIPLIER;
+  }
+  const rawRatio = targetInventory / inventory;
+  return Math.min(MAX_PRICE_MULTIPLIER, Math.max(MIN_PRICE_MULTIPLIER, rawRatio));
+}
+
+/**
+ * 计算最终整型单价，确保严格落在 [basePrice * 0.4, basePrice * 2.8] 范围之内。
+ */
+export function calculateUnitPrice(basePrice: number, inventory: number, targetInventory: number): number {
+  const multiplier = calculateDynamicMultiplier(inventory, targetInventory);
+  const minPrice = Math.max(1, Math.ceil(basePrice * MIN_PRICE_MULTIPLIER));
+  const maxPrice = Math.max(minPrice, Math.floor(basePrice * MAX_PRICE_MULTIPLIER));
+  const rawPrice = Math.round(basePrice * multiplier);
+  return Math.min(maxPrice, Math.max(minPrice, rawPrice));
+}
+
+export function getCommodityPrice(
+  station: StationState,
+  commodityId: string,
+  catalog: readonly CommodityDefinition[] = DEFAULT_COMMODITIES,
+): TradeQuote {
+  const def = getCommodityDef(commodityId, catalog);
+  if (!def) {
+    throw new Error(`Unknown commodity: ${commodityId}`);
+  }
+  const stationInventory = station.inventory[commodityId] ?? 0;
+  const targetInventory = station.targetInventory[commodityId] ?? 1;
+  const multiplier = calculateDynamicMultiplier(stationInventory, targetInventory);
+  const unitPrice = calculateUnitPrice(def.basePrice, stationInventory, targetInventory);
+
+  return {
+    commodityId,
+    unitPrice,
+    multiplier,
+    basePrice: def.basePrice,
+    stationInventory,
+    targetInventory,
+  };
+}
+
+export function getUsedCargoVolume(
+  cargo: Readonly<Record<string, number>>,
+  catalog: readonly CommodityDefinition[] = DEFAULT_COMMODITIES,
+): number {
+  const volumeMap = new Map<string, number>();
+  for (const item of catalog) {
+    volumeMap.set(item.id, item.volume);
+  }
+  let used = 0;
+  for (const [id, qty] of Object.entries(cargo)) {
+    if (qty > 0) {
+      used += qty * (volumeMap.get(id) ?? 1);
+    }
+  }
+  return used;
+}
+
+function clonePlayerState(player: PlayerState): PlayerState {
+  return {
+    credits: player.credits,
+    shipCells: player.shipCells.map((c) => ({ ...c })),
+    cargo: { ...player.cargo },
+    moduleWarehouse: { ...player.moduleWarehouse },
+    reputation: { ...player.reputation },
+  };
+}
+
+function cloneStationState(station: StationState): StationState {
+  return {
+    ...station,
+    inventory: { ...station.inventory },
+    targetInventory: { ...station.targetInventory },
+  };
+}
+
+export interface TradeOptions {
+  cargoCapacity?: number;
+  commodityCatalog?: readonly CommodityDefinition[];
+}
+
+export function buyCommodity(
+  player: PlayerState,
+  station: StationState,
+  commodityId: string,
+  quantity: number,
+  options: TradeOptions = {},
+): TradeResult {
+  const catalog = options.commodityCatalog ?? DEFAULT_COMMODITIES;
+  const def = getCommodityDef(commodityId, catalog);
+  if (!def) {
+    return {
+      success: false,
+      reason: 'unknown_commodity',
+      unitPrice: 0,
+      totalPrice: 0,
+      quantity: 0,
+      playerState: clonePlayerState(player),
+      stationState: cloneStationState(station),
+    };
+  }
+
+  const quote = getCommodityPrice(station, commodityId, catalog);
+  const fail = (reason: TradeResult['reason']): TradeResult => ({
+    success: false,
+    reason,
+    unitPrice: quote.unitPrice,
+    totalPrice: 0,
+    quantity: 0,
+    playerState: clonePlayerState(player),
+    stationState: cloneStationState(station),
+  });
+
+  if (!Number.isInteger(quantity) || quantity <= 0) {
+    return fail('invalid_quantity');
+  }
+
+  const stationStock = station.inventory[commodityId] ?? 0;
+  if (stationStock < quantity) {
+    return fail('insufficient_station_stock');
+  }
+
+  const cargoCapacity = options.cargoCapacity ?? calculateShipStats(player.shipCells).cargoCapacity;
+  const usedVolume = getUsedCargoVolume(player.cargo, catalog);
+  if (usedVolume + def.volume * quantity > cargoCapacity) {
+    return fail('insufficient_cargo_space');
+  }
+
+  const totalPrice = quote.unitPrice * quantity;
+  if (player.credits < totalPrice) {
+    return fail('insufficient_credits');
+  }
+
+  const nextPlayer = clonePlayerState(player);
+  const nextStation = cloneStationState(station);
+  nextPlayer.credits -= totalPrice;
+  nextPlayer.cargo[commodityId] = (nextPlayer.cargo[commodityId] ?? 0) + quantity;
+  nextStation.inventory[commodityId] = stationStock - quantity;
+
+  return {
+    success: true,
+    unitPrice: quote.unitPrice,
+    totalPrice,
+    quantity,
+    playerState: nextPlayer,
+    stationState: nextStation,
+  };
+}
+
+export function sellCommodity(
+  player: PlayerState,
+  station: StationState,
+  commodityId: string,
+  quantity: number,
+  options: TradeOptions = {},
+): TradeResult {
+  const catalog = options.commodityCatalog ?? DEFAULT_COMMODITIES;
+  const def = getCommodityDef(commodityId, catalog);
+  if (!def) {
+    return {
+      success: false,
+      reason: 'unknown_commodity',
+      unitPrice: 0,
+      totalPrice: 0,
+      quantity: 0,
+      playerState: clonePlayerState(player),
+      stationState: cloneStationState(station),
+    };
+  }
+
+  const quote = getCommodityPrice(station, commodityId, catalog);
+  const fail = (reason: TradeResult['reason']): TradeResult => ({
+    success: false,
+    reason,
+    unitPrice: quote.unitPrice,
+    totalPrice: 0,
+    quantity: 0,
+    playerState: clonePlayerState(player),
+    stationState: cloneStationState(station),
+  });
+
+  if (!Number.isInteger(quantity) || quantity <= 0) {
+    return fail('invalid_quantity');
+  }
+
+  const playerStock = player.cargo[commodityId] ?? 0;
+  if (playerStock < quantity) {
+    return fail('insufficient_player_cargo');
+  }
+
+  const totalPrice = quote.unitPrice * quantity;
+  const nextPlayer = clonePlayerState(player);
+  const nextStation = cloneStationState(station);
+
+  nextPlayer.credits += totalPrice;
+  const remaining = playerStock - quantity;
+  if (remaining > 0) {
+    nextPlayer.cargo[commodityId] = remaining;
+  } else {
+    delete nextPlayer.cargo[commodityId];
+  }
+  nextStation.inventory[commodityId] = (nextStation.inventory[commodityId] ?? 0) + quantity;
+
+  return {
+    success: true,
+    unitPrice: quote.unitPrice,
+    totalPrice,
+    quantity,
+    playerState: nextPlayer,
+    stationState: nextStation,
+  };
+}
