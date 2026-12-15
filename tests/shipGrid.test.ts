@@ -16,9 +16,24 @@ import {
 } from '../src/core/shipGrid';
 
 describe('shipGrid', () => {
-  it('loads all 6 module categories and all valid ship blueprints', () => {
-    const categories = new Set(getModuleCatalog().map((m) => m.category));
-    expect(categories).toEqual(new Set(['core', 'hull', 'thruster', 'weapon', 'cargo', 'reactor']));
+  it('loads all 8 module categories, 12 modules, and all valid ship blueprints', () => {
+    const modules = getModuleCatalog();
+    const categories = new Set(modules.map((m) => m.category));
+    expect(categories).toEqual(new Set(['core', 'hull', 'thruster', 'weapon', 'cargo', 'reactor', 'shield', 'utility']));
+    expect(modules.map((m) => m.id)).toEqual([
+      'core_mk1',
+      'hull_scrap',
+      'thruster_ion',
+      'weapon_pulse',
+      'cargo_pod',
+      'reactor_mini',
+      'ram_prow',
+      'shield_gen',
+      'repair_bay',
+      'drone_bay',
+      'weapon_railgun',
+      'weapon_scatter',
+    ]);
 
     const blueprints = getBlueprintCatalog();
     expect(blueprints.map((b) => b.id)).toEqual([
@@ -27,6 +42,10 @@ describe('shipGrid', () => {
       'pirate_frigate',
       'convoy_freighter',
       'convoy_escort',
+      'pirate_rammer',
+      'pirate_carrier',
+      'faction_vanguard',
+      'boss_dreadnought',
     ]);
 
     for (const bp of blueprints) {

@@ -5,6 +5,9 @@ import { TILE_SIZE, type ModuleDefinition } from '../core/types';
 export const ASSET_KEYS = {
   particleGlow: 'particle_glow',
   projectilePulse: 'projectile_pulse',
+  projectileRailgun: 'projectile_railgun',
+  projectileScatter: 'projectile_scatter',
+  droneMini: 'drone_mini',
   starsFar: 'bg_stars_far',
   starsMid: 'bg_stars_mid',
   starsNear: 'bg_stars_near',
@@ -28,13 +31,41 @@ function createRng(seed: number): () => number {
 
 function drawModuleDetail(g: Phaser.GameObjects.Graphics, def: ModuleDefinition, size: number): void {
   const half = size / 2;
+  if (def.id === 'ram_prow') {
+    g.fillStyle(0xe2e8f0, 0.95);
+    g.fillTriangle(half, 1.5, 4, size - 5, size - 4, size - 5);
+    g.fillStyle(0x475569, 0.9);
+    g.fillTriangle(half, 6, 7.5, size - 6, size - 7.5, size - 6);
+    g.lineStyle(1.4, 0xfef08a, 0.85);
+    g.lineBetween(4, 11, 8, 5);
+    g.lineBetween(size - 4, 11, size - 8, 5);
+    return;
+  }
+  if (def.id === 'weapon_railgun') {
+    g.fillStyle(0x1e1b4b, 0.95);
+    g.fillRect(half - 4, 6, 8, size - 10);
+    g.fillStyle(0xa5b4fc, 0.98);
+    g.fillRect(half - 3.5, 0.5, 2, 16);
+    g.fillRect(half + 1.5, 0.5, 2, 16);
+    g.fillStyle(0x38bdf8, 0.95);
+    g.fillRect(half - 1, 2, 2, 12);
+    return;
+  }
+  if (def.id === 'weapon_scatter') {
+    g.fillStyle(0x3f0d1c, 0.95);
+    g.fillCircle(half, half + 3, 6);
+    g.fillStyle(0xfda4af, 0.95);
+    g.fillRect(half - 6, 2, 2.5, 9);
+    g.fillRect(half - 1.25, 1, 2.5, 10);
+    g.fillRect(half + 3.5, 2, 2.5, 9);
+    return;
+  }
   switch (def.category) {
     case 'core': {
       g.fillStyle(0xe0f2fe, 0.92);
       g.fillCircle(half, half - 1, 5);
       g.lineStyle(1.5, 0x0284c7, 0.9);
       g.strokeCircle(half, half - 1, 6.5);
-      // 朝向 -Y 的驾驶舱箭头指示
       g.fillStyle(0xffffff, 0.95);
       g.fillTriangle(half, 3, half - 3.5, 8, half + 3.5, 8);
       break;
@@ -51,7 +82,6 @@ function drawModuleDetail(g: Phaser.GameObjects.Graphics, def: ModuleDefinition,
       break;
     }
     case 'thruster': {
-      // 尾部 (+Y) 喷口与散热栅格
       g.fillStyle(0x1e293b, 0.95);
       g.fillRect(5, size - 6, size - 10, 5);
       g.fillStyle(0xfef08a, 0.95);
@@ -62,7 +92,6 @@ function drawModuleDetail(g: Phaser.GameObjects.Graphics, def: ModuleDefinition,
       break;
     }
     case 'weapon': {
-      // 炮台底座与朝向 -Y 的双联装炮管
       g.fillStyle(0x1e293b, 0.95);
       g.fillCircle(half, half + 2, 5.5);
       g.fillStyle(0xfecaca, 0.95);
@@ -92,6 +121,33 @@ function drawModuleDetail(g: Phaser.GameObjects.Graphics, def: ModuleDefinition,
       g.lineStyle(1.2, 0xbbf7d0, 0.8);
       g.lineBetween(2, half, 6, half);
       g.lineBetween(size - 6, half, size - 2, half);
+      break;
+    }
+    case 'shield': {
+      g.fillStyle(0x083344, 0.92);
+      g.fillCircle(half, half, 7);
+      g.lineStyle(1.6, 0xa5f3fc, 0.95);
+      g.strokeCircle(half, half, 6.2);
+      g.fillStyle(0xecfeff, 0.95);
+      g.fillCircle(half, half, 2.8);
+      break;
+    }
+    case 'utility': {
+      if (def.id === 'repair_bay') {
+        g.fillStyle(0x022c22, 0.88);
+        g.fillRoundedRect(4, 4, size - 8, size - 8, 3);
+        g.fillStyle(0xa7f3d0, 0.96);
+        g.fillRect(half - 2, 6, 4, size - 12);
+        g.fillRect(6, half - 2, size - 12, 4);
+      } else {
+        g.fillStyle(0x2e1065, 0.9);
+        g.fillRoundedRect(4, 4, size - 8, size - 8, 3);
+        g.lineStyle(1.3, 0xe9d5ff, 0.9);
+        g.lineBetween(7, 5, 7, size - 5);
+        g.lineBetween(size - 7, 5, size - 7, size - 5);
+        g.fillStyle(0xf5d0fe, 0.95);
+        g.fillTriangle(half, 6, half - 3, 12, half + 3, 12);
+      }
       break;
     }
   }
@@ -148,6 +204,38 @@ function generateEffectTextures(scene: Phaser.Scene): void {
     g.fillStyle(0xffffff, 1);
     g.fillRoundedRect(2.8, 3, 2.4, 12, 1.2);
     g.generateTexture(ASSET_KEYS.projectilePulse, 8, 18);
+    g.destroy();
+  }
+
+  if (!scene.textures.exists(ASSET_KEYS.projectileRailgun)) {
+    const g = scene.make.graphics({ x: 0, y: 0 }, false);
+    g.fillStyle(0x818cf8, 0.45);
+    g.fillRoundedRect(0, 0, 6, 30, 3);
+    g.fillStyle(0xe0e7ff, 0.9);
+    g.fillRoundedRect(1.2, 1, 3.6, 28, 1.8);
+    g.fillStyle(0xffffff, 1);
+    g.fillRect(2.2, 2, 1.6, 26);
+    g.generateTexture(ASSET_KEYS.projectileRailgun, 6, 30);
+    g.destroy();
+  }
+
+  if (!scene.textures.exists(ASSET_KEYS.projectileScatter)) {
+    const g = scene.make.graphics({ x: 0, y: 0 }, false);
+    g.fillStyle(0xfb7185, 0.48);
+    g.fillRoundedRect(0, 0, 6, 10, 3);
+    g.fillStyle(0xffffff, 0.95);
+    g.fillCircle(3, 5, 2);
+    g.generateTexture(ASSET_KEYS.projectileScatter, 6, 10);
+    g.destroy();
+  }
+
+  if (!scene.textures.exists(ASSET_KEYS.droneMini)) {
+    const g = scene.make.graphics({ x: 0, y: 0 }, false);
+    g.fillStyle(0xa855f7, 0.95);
+    g.fillTriangle(7, 1, 1, 13, 13, 13);
+    g.fillStyle(0xf5d0fe, 0.98);
+    g.fillTriangle(7, 3.5, 4, 11, 10, 11);
+    g.generateTexture(ASSET_KEYS.droneMini, 14, 14);
     g.destroy();
   }
 }

@@ -108,6 +108,10 @@ body {
   color: #f87171;
 }
 
+.hud-value.is-shield {
+  color: #22d3ee;
+}
+
 .hud-bar-track {
   height: 5px;
   border-radius: 999px;
@@ -119,6 +123,13 @@ body {
   height: 100%;
   width: 100%;
   background: linear-gradient(90deg, #38bdf8, #4ade80);
+  transition: width 120ms ease;
+}
+
+.hud-shield-fill {
+  height: 100%;
+  width: 100%;
+  background: linear-gradient(90deg, #06b6d4, #67e8f9);
   transition: width 120ms ease;
 }
 
@@ -189,7 +200,7 @@ body {
 }
 
 .crash-card {
-  width: 340px;
+  width: min(390px, 92vw);
   padding: 24px 26px;
   border-radius: 12px;
   background: rgba(15, 23, 42, 0.96);
@@ -205,20 +216,97 @@ body {
 }
 
 .crash-summary {
-  margin: 0 0 20px;
+  margin: 0 0 10px;
   font-size: 13px;
   line-height: 1.5;
   color: #cbd5e1;
 }
 
+.crash-save-info {
+  margin: 0 0 16px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: rgba(56, 189, 248, 0.12);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  font-size: 12px;
+  color: #bae6fd;
+}
+
+.crash-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+}
+
+.crash-load-btn,
 .crash-restart-btn {
-  padding: 9px 24px;
+  padding: 9px 20px;
   border: none;
   border-radius: 8px;
   background: #38bdf8;
   color: #020617;
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 700;
+  cursor: pointer;
+}
+
+.crash-load-btn:hover,
+.crash-restart-btn:hover {
+  background: #7dd3fc;
+}
+
+.crash-new-btn {
+  padding: 9px 16px;
+  border-radius: 8px;
+  border: 1px solid rgba(248, 113, 113, 0.45);
+  background: rgba(30, 41, 59, 0.85);
+  color: #fca5a5;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.crash-confirm {
+  display: none;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 14px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: rgba(127, 29, 29, 0.32);
+  border: 1px solid rgba(248, 113, 113, 0.5);
+  font-size: 12px;
+  color: #fecaca;
+}
+
+.crash-confirm.is-open {
+  display: flex;
+}
+
+.crash-confirm-btns {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+}
+
+.crash-confirm-yes {
+  padding: 5px 12px;
+  border: none;
+  border-radius: 6px;
+  background: #ef4444;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.crash-confirm-no {
+  padding: 5px 12px;
+  border-radius: 6px;
+  border: 1px solid rgba(148, 163, 184, 0.4);
+  background: rgba(15, 23, 42, 0.8);
+  color: #cbd5e1;
+  font-size: 12px;
   cursor: pointer;
 }
 

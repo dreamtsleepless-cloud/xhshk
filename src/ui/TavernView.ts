@@ -1,3 +1,4 @@
+import { eventBus } from '../core/eventBus';
 import { getBlueprintCatalog, getModuleDef } from '../core/shipGrid';
 import {
   MAX_WINGMEN,
@@ -112,6 +113,7 @@ export function renderTavernTab(
           const msg = res.reason === 'roster_full' ? `编队已满 (${MAX_WINGMEN} 架上限)` : '金币不足，无法雇佣';
           return callbacks.onError(msg);
         }
+        if (res.hired) eventBus.emit('wingman:hired', { wingmanId: res.hired.id });
         callbacks.onMutated(res.playerState, res.stationState, { message: `已雇佣 ${cand.callsign} 加入护航编队`, level: 'success' });
       });
       wrap.appendChild(row);

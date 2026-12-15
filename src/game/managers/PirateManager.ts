@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { createShipFromBlueprint, getBlueprintCatalog } from '../../core/shipGrid';
+import { createShipFromBlueprint, getBlueprintCatalog, getModuleDef } from '../../core/shipGrid';
 import { ShipEntity, type ShipControlInput } from '../entities/ShipEntity';
 import type { CombatManager } from './CombatManager';
 
@@ -29,9 +29,18 @@ export class PirateManager {
   }
 
   spawnInitialWave(playerX: number, playerY: number): void {
-    // 初始在玩家视野外缘附近生成 2 艘海盗，便于快速接敌测试与拾荒
+    // 初始在玩家视野外缘附近生成多种流派海盗，便于接敌测试与稀有模块拾荒
     this.spawnPirateAt(playerX + 430, playerY - 210, 'pirate_raider');
-    this.spawnPirateAt(playerX - 520, playerY + 260, 'pirate_frigate');
+    this.spawnPirateAt(playerX - 520, playerY + 260, 'pirate_rammer');
+    this.spawnPirateAt(playerX + 760, playerY + 460, 'pirate_carrier');
+  }
+
+  private pickPirateBlueprint(): string {
+    const roll = Math.random();
+    if (roll < 0.35) return 'pirate_raider';
+    if (roll < 0.6) return 'pirate_frigate';
+    if (roll < 0.85) return 'pirate_rammer';
+    return 'pirate_carrier';
   }
 
   private spawnPirateAt(x: number, y: number, blueprintId: string): void {
@@ -60,7 +69,7 @@ export class PirateManager {
       if (this.pirates.length < MAX_PIRATES && !playerShip.isDestroyed()) {
         const angle = Math.random() * Math.PI * 2;
         const dist = 620 + Math.random() * 260;
-        const bpId = Math.random() > 0.45 ? 'pirate_raider' : 'pirate_frigate';
+        const bpId = this.pickPirateBlueprint();
         this.spawnPirateAt(
           playerShip.x + Math.cos(angle) * dist,
           playerShip.y + Math.sin(angle) * dist,
@@ -78,13 +87,23 @@ export class PirateManager {
       let input: ShipControlInput;
 
       if (playerAlive && distToPlayer <= DETECT_RANGE) {
+        const stats = ship.getStats();
+        const maxWeaponRange = stats.weaponCells.reduce((maxR, cell) => {
+          const r = getModuleDef(cell.moduleId)?.stats.range ?? 480;
+          return Math.max(maxR, r);
+        }, 480);
+        const isRammer = stats.ramProwCount > 0;
+        const idealMin = isRammer ? 0 : maxWeaponRange >= 800 ? 350 : IDEAL_MIN_DIST;
+        const idealMax = isRammer ? 45 : maxWeaponRange >= 800 ? 550 : IDEAL_MAX_DIST;
+        const fireRange = Math.max(FIRE_RANGE, Math.min(760, maxWeaponRange * 0.85));
+
         const angleToPlayer = Math.atan2(playerShip.y - ship.y, playerShip.x - ship.x) + Math.PI / 2;
         const headingDiff = Math.abs(Phaser.Math.Angle.Wrap(angleToPlayer - ship.rotation));
 
         input = {
-          thrustForward: distToPlayer > IDEAL_MAX_DIST,
-          thrustReverse: distToPlayer < IDEAL_MIN_DIST,
-          brake: distToPlayer >= IDEAL_MIN_DIST && distToPlayer <= IDEAL_MAX_DIST && ship.getSpeed() > 110,
+          thrustForward: distToPlayer > idealMax,
+          thrustReverse: distToPlayer < idealMin,
+          brake: !isRammer && distToPlayer >= idealMin && distToPlayer <= idealMax && ship.getSpeed() > 110,
           turnLeft: false,
           turnRight: false,
           aimWorldX: playerShip.x,
@@ -92,7 +111,7 @@ export class PirateManager {
           usePointerAim: true,
         };
 
-        if (distToPlayer <= FIRE_RANGE && headingDiff <= 0.34) {
+        if (distToPlayer <= fireRange && headingDiff <= 0.34) {
           combat.fireShipWeapons(ship, nowMs);
         }
       } else {

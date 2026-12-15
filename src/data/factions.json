@@ -6,6 +6,7 @@
     "color": "#f59e0b",
     "specialties": ["scrap_metal", "fuel_cell"],
     "shortages": ["medkit", "pulse_chip"],
+    "shopModules": ["hull_scrap", "thruster_ion", "weapon_pulse", "cargo_pod", "reactor_mini", "ram_prow", "repair_bay"],
     "station": {
       "id": "station_miners_outpost",
       "name": "铁锈采矿站",
@@ -44,6 +45,7 @@
     "color": "#38bdf8",
     "specialties": ["medkit", "pulse_chip"],
     "shortages": ["scrap_metal", "fuel_cell", "contraband_powder"],
+    "shopModules": ["hull_scrap", "thruster_ion", "weapon_pulse", "cargo_pod", "reactor_mini", "shield_gen", "drone_bay", "repair_bay"],
     "station": {
       "id": "station_guild_hub",
       "name": "天秤商贸港",
@@ -83,6 +85,7 @@
     "color": "#ef4444",
     "specialties": ["contraband_powder"],
     "shortages": ["medkit", "fuel_cell"],
+    "shopModules": ["hull_scrap", "thruster_ion", "weapon_pulse", "cargo_pod", "reactor_mini", "weapon_scatter", "weapon_railgun", "ram_prow"],
     "station": {
       "id": "station_red_star_fort",
       "name": "赤星武装堡垒",

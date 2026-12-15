@@ -7,6 +7,7 @@ import {
   SAVE_STORAGE_KEY,
   clearGameState,
   deserializeGameState,
+  getSaveSummary,
   loadGameState,
   saveGameState,
   type StorageLike,
@@ -138,5 +139,44 @@ describe('storage', () => {
     const invalidWm = structuredClone(save2c);
     invalidWm.playerState.wingmen![0].morale = 150;
     expect(deserializeGameState(JSON.stringify(invalidWm))).toBeNull();
+  });
+
+  it('prevents destroyed ship state from overwriting valid saves and restores full state on reload', () => {
+    const mem = createMemoryStorage();
+    expect(getSaveSummary(mem)).toEqual({ exists: false });
+
+    const world = tickWorld(createInitialWorldState(), 4);
+    const validSave: SavedGameData = {
+      ...makeSave(),
+      lastDockedStationName: '天秤商贸港',
+      stations: world.stations,
+      worldSim: world.sim,
+    };
+    validSave.playerState.shipCells[0].hp = 92;
+    expect(saveGameState(validSave, mem)).toBe(true);
+
+    const summary = getSaveSummary(mem);
+    expect(summary).toEqual({
+      exists: true,
+      savedAt: validSave.savedAt,
+      stationName: '天秤商贸港',
+      credits: 1250,
+    });
+
+    // 模拟飞船坠毁后（shipCells 为空，或核心 hp <= 0）尝试写入存档，必须被拒绝且不污染原存档
+    const deadEmptySave = structuredClone(validSave);
+    deadEmptySave.playerState.shipCells = [];
+    expect(saveGameState(deadEmptySave, mem)).toBe(false);
+
+    const deadZeroCoreSave = structuredClone(validSave);
+    deadZeroCoreSave.playerState.shipCells[0].hp = 0;
+    expect(saveGameState(deadZeroCoreSave, mem)).toBe(false);
+
+    // 重新读取存档，核心血量、飞船模块与世界状态完整还原
+    const reloaded = loadGameState(mem);
+    expect(reloaded).toEqual(validSave);
+    expect(reloaded!.playerState.shipCells[0].hp).toBe(92);
+    expect(reloaded!.playerState.shipCells).toHaveLength(4);
+    expect(reloaded!.worldSim?.fleets).toEqual(world.sim.fleets);
   });
 });

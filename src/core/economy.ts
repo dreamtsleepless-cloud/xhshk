@@ -152,6 +152,9 @@ function clonePlayerState(player: PlayerState): PlayerState {
     ...(player.wingmen
       ? { wingmen: player.wingmen.map((w) => ({ ...w, shipCells: w.shipCells.map((c) => ({ ...c })) })) }
       : {}),
+    ...(player.activeMissions
+      ? { activeMissions: player.activeMissions.map((m) => ({ ...m, reward: { ...m.reward } })) }
+      : {}),
   };
 }
 
@@ -164,6 +167,9 @@ function cloneStationState(station: StationState): StationState {
     ...(station.consumes ? { consumes: { ...station.consumes } } : {}),
     ...(station.productionBuffer ? { productionBuffer: { ...station.productionBuffer } } : {}),
     ...(station.hirePool ? { hirePool: station.hirePool.map((c) => ({ ...c })) } : {}),
+    ...(station.missionBoard
+      ? { missionBoard: station.missionBoard.map((m) => ({ ...m, reward: { ...m.reward } })) }
+      : {}),
   };
 }
 

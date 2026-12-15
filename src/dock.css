@@ -449,3 +449,95 @@
   color: #94a3b8;
   line-height: 1.5;
 }
+
+.workshop-inspector {
+  width: 100%;
+  min-height: 82px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.88);
+  border: 1px solid rgba(56, 189, 248, 0.3);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.inspector-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: #f8fafc;
+}
+
+.inspector-cat {
+  font-size: 11px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: rgba(148, 163, 184, 0.16);
+  color: #cbd5e1;
+}
+
+.inspector-power {
+  margin-left: auto;
+  font-size: 11px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  padding: 1px 7px;
+  border-radius: 4px;
+}
+
+.inspector-power.is-pos { background: rgba(34, 197, 94, 0.2); color: #86efac; }
+.inspector-power.is-neg { background: rgba(248, 113, 113, 0.2); color: #fca5a5; }
+.inspector-power.is-zero { background: rgba(148, 163, 184, 0.16); color: #cbd5e1; }
+
+.inspector-desc {
+  font-size: 12px;
+  color: #e2e8f0;
+  line-height: 1.4;
+}
+
+.inspector-stats {
+  font-size: 11px;
+  color: #7dd3fc;
+  line-height: 1.4;
+}
+
+.inspector-empty {
+  font-size: 12px;
+  color: #94a3b8;
+  line-height: 1.5;
+}
+
+.shop-faction-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 12px;
+  margin-bottom: 12px;
+  border-radius: 8px;
+  background: rgba(14, 116, 144, 0.22);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  font-size: 12px;
+  color: #bae6fd;
+}
+
+.shop-card.is-specialty {
+  border-color: rgba(34, 211, 238, 0.45);
+}
+
+.specialty-tag {
+  font-size: 10px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(6, 182, 212, 0.24);
+  border: 1px solid rgba(34, 211, 238, 0.55);
+  color: #67e8f9;
+}
+
+.shop-card-desc {
+  font-size: 12px;
+  color: #cbd5e1;
+  line-height: 1.4;
+}

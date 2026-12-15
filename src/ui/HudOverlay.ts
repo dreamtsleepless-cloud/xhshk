@@ -1,4 +1,5 @@
 import { eventBus } from '../core/eventBus';
+import { getSaveSummary } from '../core/storage';
 import type {
   DockHint,
   HudTelemetryPayload,
@@ -21,6 +22,10 @@ export class HudOverlay {
   private readonly creditsEl: HTMLSpanElement;
   private readonly coreHpEl: HTMLSpanElement;
   private readonly coreBarEl: HTMLDivElement;
+  private readonly shieldRowEl: HTMLDivElement;
+  private readonly shieldEl: HTMLSpanElement;
+  private readonly shieldTrackEl: HTMLDivElement;
+  private readonly shieldBarEl: HTMLDivElement;
   private readonly powerEl: HTMLSpanElement;
   private readonly massThrustEl: HTMLSpanElement;
   private readonly cargoEl: HTMLSpanElement;
@@ -34,7 +39,13 @@ export class HudOverlay {
   private readonly dockPrompt: HTMLDivElement;
   private readonly crashOverlay: HTMLDivElement;
   private readonly crashSummaryEl: HTMLParagraphElement;
+  private readonly crashSaveInfoEl: HTMLParagraphElement;
+  private readonly loadSaveBtn: HTMLButtonElement;
+  private readonly newGamePromptBtn: HTMLButtonElement;
   private readonly restartBtn: HTMLButtonElement;
+  private readonly confirmBoxEl: HTMLDivElement;
+  private readonly confirmNewGameBtn: HTMLButtonElement;
+  private readonly cancelNewGameBtn: HTMLButtonElement;
   private readonly resetSaveBtn: HTMLButtonElement;
   private readonly mapBtn: HTMLButtonElement;
   private readonly indicators = new Map<string, StationIndicatorRefs>();
@@ -60,6 +71,11 @@ export class HudOverlay {
             <span class="hud-value" data-field="coreHp">100 / 100</span>
           </div>
           <div class="hud-bar-track"><div class="hud-core-fill" data-field="coreBar"></div></div>
+          <div class="hud-row" data-field="shieldRow" style="display:none">
+            <span class="hud-label">能量护盾</span>
+            <span class="hud-value is-shield" data-field="shield">0 / 0</span>
+          </div>
+          <div class="hud-bar-track" data-field="shieldTrack" style="display:none"><div class="hud-shield-fill" data-field="shieldBar"></div></div>
           <div class="hud-row">
             <span class="hud-label">金币</span>
             <span class="hud-value hud-credits" data-field="credits">0 CR</span>
@@ -95,7 +111,19 @@ export class HudOverlay {
         <div class="crash-card">
           <h2 class="crash-title">飞船坠毁</h2>
           <p class="crash-summary" data-field="crashSummary"></p>
-          <button type="button" class="crash-restart-btn" data-action="restart">重新开始</button>
+          <p class="crash-save-info" data-field="crashSaveInfo"></p>
+          <div class="crash-actions">
+            <button type="button" class="crash-load-btn" data-action="loadSave">读取上次存档</button>
+            <button type="button" class="crash-new-btn" data-action="newGamePrompt">开启全新存档</button>
+            <button type="button" class="crash-restart-btn" data-action="restart">重新开始</button>
+          </div>
+          <div class="crash-confirm" data-field="confirmBox">
+            <span>确认清空旧存档并从初始飞船重新开局？</span>
+            <div class="crash-confirm-btns">
+              <button type="button" class="crash-confirm-yes" data-action="confirmNewGame">确认开启新档</button>
+              <button type="button" class="crash-confirm-no" data-action="cancelNewGame">取消</button>
+            </div>
+          </div>
         </div>
       </div>
     `;
@@ -105,6 +133,10 @@ export class HudOverlay {
     this.creditsEl = this.root.querySelector('[data-field="credits"]')!;
     this.coreHpEl = this.root.querySelector('[data-field="coreHp"]')!;
     this.coreBarEl = this.root.querySelector('[data-field="coreBar"]')!;
+    this.shieldRowEl = this.root.querySelector('[data-field="shieldRow"]')!;
+    this.shieldEl = this.root.querySelector('[data-field="shield"]')!;
+    this.shieldTrackEl = this.root.querySelector('[data-field="shieldTrack"]')!;
+    this.shieldBarEl = this.root.querySelector('[data-field="shieldBar"]')!;
     this.powerEl = this.root.querySelector('[data-field="power"]')!;
     this.massThrustEl = this.root.querySelector('[data-field="massThrust"]')!;
     this.cargoEl = this.root.querySelector('[data-field="cargo"]')!;
@@ -118,10 +150,20 @@ export class HudOverlay {
     this.dockPrompt = this.root.querySelector('[data-layer="dockPrompt"]')!;
     this.crashOverlay = this.root.querySelector('[data-layer="crashModal"]')!;
     this.crashSummaryEl = this.root.querySelector('[data-field="crashSummary"]')!;
+    this.crashSaveInfoEl = this.root.querySelector('[data-field="crashSaveInfo"]')!;
+    this.loadSaveBtn = this.root.querySelector('[data-action="loadSave"]')!;
+    this.newGamePromptBtn = this.root.querySelector('[data-action="newGamePrompt"]')!;
     this.restartBtn = this.root.querySelector('[data-action="restart"]')!;
+    this.confirmBoxEl = this.root.querySelector('[data-field="confirmBox"]')!;
+    this.confirmNewGameBtn = this.root.querySelector('[data-action="confirmNewGame"]')!;
+    this.cancelNewGameBtn = this.root.querySelector('[data-action="cancelNewGame"]')!;
     this.resetSaveBtn = this.root.querySelector('[data-action="resetSave"]')!;
     this.mapBtn = this.root.querySelector('[data-action="toggleMap"]')!;
 
+    this.loadSaveBtn.addEventListener('click', this.handleLoadSave);
+    this.newGamePromptBtn.addEventListener('click', this.handlePromptNewGame);
+    this.confirmNewGameBtn.addEventListener('click', this.handleResetSave);
+    this.cancelNewGameBtn.addEventListener('click', () => this.confirmBoxEl.classList.remove('is-open'));
     this.restartBtn.addEventListener('click', this.handleRestart);
     this.resetSaveBtn.addEventListener('click', this.handleResetSave);
     this.mapBtn.addEventListener('click', this.handleToggleMap);
@@ -129,6 +171,12 @@ export class HudOverlay {
     this.unsubscribers.push(
       eventBus.on('hud:update', (payload) => this.render(payload)),
       eventBus.on('ui:toast', (toast) => this.pushToast(toast)),
+      eventBus.on('trade:completed', ({ side, totalPrice }) => {
+        this.pushToast({
+          message: side === 'sell' ? `+${totalPrice} Cr` : `-${totalPrice} Cr`,
+          level: side === 'sell' ? 'success' : 'info',
+        });
+      }),
       eventBus.on('world:news', (news) => this.showWorldNews(news)),
       eventBus.on('player:destroyed', (summary) => this.showCrashModal(summary)),
     );
@@ -138,14 +186,27 @@ export class HudOverlay {
     eventBus.emit('starmap:toggle', undefined);
   };
 
+  private readonly handleLoadSave = (): void => {
+    this.crashOverlay.classList.remove('is-visible');
+    this.confirmBoxEl.classList.remove('is-open');
+    this.toastStack.innerHTML = '';
+    eventBus.emit('game:load-save', undefined);
+  };
+
+  private readonly handlePromptNewGame = (): void => {
+    this.confirmBoxEl.classList.toggle('is-open');
+  };
+
   private readonly handleRestart = (): void => {
     this.crashOverlay.classList.remove('is-visible');
+    this.confirmBoxEl.classList.remove('is-open');
     this.toastStack.innerHTML = '';
     eventBus.emit('game:restart', undefined);
   };
 
   private readonly handleResetSave = (): void => {
     this.crashOverlay.classList.remove('is-visible');
+    this.confirmBoxEl.classList.remove('is-open');
     this.toastStack.innerHTML = '';
     eventBus.emit('game:reset-save', undefined);
     this.pushToast({ message: '存档已重置，重新启航', level: 'info' });
@@ -160,6 +221,19 @@ export class HudOverlay {
       data.coreMaxHp > 0 ? Math.max(0, Math.min(100, Math.round((data.coreHp / data.coreMaxHp) * 100))) : 0;
     this.coreBarEl.style.width = `${hpPct}%`;
     this.coreHpEl.className = `hud-value ${hpPct <= 35 ? 'is-danger' : 'is-ok'}`;
+
+    const maxShield = data.maxShield ?? 0;
+    if (maxShield > 0) {
+      const shieldCur = Math.max(0, Math.round(data.shield ?? 0));
+      const shieldPct = Math.min(100, Math.round((shieldCur / maxShield) * 100));
+      this.shieldRowEl.style.display = 'flex';
+      this.shieldTrackEl.style.display = 'block';
+      this.shieldEl.textContent = `${shieldCur} / ${maxShield}`;
+      this.shieldBarEl.style.width = `${shieldPct}%`;
+    } else {
+      this.shieldRowEl.style.display = 'none';
+      this.shieldTrackEl.style.display = 'none';
+    }
 
     const powerSign = stats.powerBalance > 0 ? '+' : '';
     this.powerEl.textContent =
@@ -176,7 +250,8 @@ export class HudOverlay {
 
     this.warehouseEl.textContent = String(data.warehouseCount);
     this.piratesEl.textContent = String(data.activePirates);
-    this.speedZoomEl.textContent = `航速 ${Math.round(data.speed)} · ${data.zoom.toFixed(2)}x · 商队 ${data.activeConvoys ?? 0}`;
+    const droneSuffix = (data.maxDrones ?? 0) > 0 ? ` · 无人机 ${data.activeDrones ?? 0}/${data.maxDrones}` : '';
+    this.speedZoomEl.textContent = `航速 ${Math.round(data.speed)} · ${data.zoom.toFixed(2)}x · 商队 ${data.activeConvoys ?? 0}${droneSuffix}`;
 
     this.renderDockPrompt(data.dockHint);
     this.renderStationIndicators(data);
@@ -217,6 +292,23 @@ export class HudOverlay {
 
   private showCrashModal(summary: PlayerDestroyedPayload): void {
     this.crashSummaryEl.textContent = `击毁海盗 ${summary.destroyedPirates} 艘 · 回收模块 ${summary.collectedModules} 个 · 结余 ${summary.credits} CR`;
+    this.confirmBoxEl.classList.remove('is-open');
+    const save = getSaveSummary();
+    if (save.exists) {
+      const timeStr = save.savedAt
+        ? new Date(save.savedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+        : '未知时间';
+      this.crashSaveInfoEl.textContent = `上次存档：${save.stationName ?? '空间站停靠点'} · ${timeStr} · ${save.credits ?? 0} CR`;
+      this.crashSaveInfoEl.style.display = 'block';
+      this.loadSaveBtn.style.display = 'inline-flex';
+      this.newGamePromptBtn.style.display = 'inline-flex';
+      this.restartBtn.style.display = 'none';
+    } else {
+      this.crashSaveInfoEl.style.display = 'none';
+      this.loadSaveBtn.style.display = 'none';
+      this.newGamePromptBtn.style.display = 'none';
+      this.restartBtn.style.display = 'inline-flex';
+    }
     this.crashOverlay.classList.add('is-visible');
   }
 
@@ -287,6 +379,9 @@ export class HudOverlay {
 
   destroy(): void {
     if (this.newsTimer) window.clearTimeout(this.newsTimer);
+    this.loadSaveBtn.removeEventListener('click', this.handleLoadSave);
+    this.newGamePromptBtn.removeEventListener('click', this.handlePromptNewGame);
+    this.confirmNewGameBtn.removeEventListener('click', this.handleResetSave);
     this.restartBtn.removeEventListener('click', this.handleRestart);
     this.resetSaveBtn.removeEventListener('click', this.handleResetSave);
     this.mapBtn.removeEventListener('click', this.handleToggleMap);

@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { getFactions } from '../../core/economy';
 import { eventBus } from '../../core/eventBus';
 import {
   applyDamageToCell,
@@ -9,6 +10,7 @@ import {
 } from '../../core/shipGrid';
 import { TILE_SIZE, type CombatFaction, type DamageCellResult, type PlacedModule, type ShipStats } from '../../core/types';
 import { ASSET_KEYS, getModuleTextureKey } from '../ProceduralAssets';
+import { ShipSystemsController, drawFactionOutline } from './ShipSystemsController';
 
 export interface ShipControlInput {
   thrustForward: boolean;
@@ -38,12 +40,13 @@ export class ShipEntity extends Phaser.GameObjects.Container {
   readonly faction: CombatFaction;
   readonly factionId: string;
   private cells: PlacedModule[] = [];
-  private stats: ShipStats = { totalMass: 0, totalThrust: 0, powerBalance: 0, cargoCapacity: 0, weaponCells: [] };
+  private stats: ShipStats = calculateShipStats([]);
   private boundingRadius = TILE_SIZE * 0.75;
   private thrusterOffsets: Array<{ x: number; y: number }> = [];
   private moduleSprites: Phaser.GameObjects.Image[] = [];
   private readonly exhaustEmitter: Phaser.GameObjects.Particles.ParticleEmitter;
   private readonly bodyRef: Phaser.Physics.Arcade.Body;
+  private readonly systems: ShipSystemsController;
   private readonly labelText?: Phaser.GameObjects.Text;
   private exhaustAccumulator = 0;
   private hitFlashTimer?: Phaser.Time.TimerEvent;
@@ -87,16 +90,14 @@ export class ShipEntity extends Phaser.GameObjects.Container {
       emitting: false,
     });
     this.exhaustEmitter.setDepth(15);
+    this.systems = new ShipSystemsController(scene, this.stats);
 
     if (options.label) {
       this.labelText = scene.add
         .text(x, y - 42, options.label, {
-          fontFamily: 'system-ui, -apple-system, sans-serif',
-          fontSize: '11px',
+          fontFamily: 'system-ui, -apple-system, sans-serif', fontSize: '11px',
           color: options.labelColor ?? (this.faction === 'wingman' ? '#67e8f9' : this.faction === 'convoy' ? '#fde68a' : '#fca5a5'),
-          stroke: '#020617',
-          strokeThickness: 3,
-          resolution: 2,
+          stroke: '#020617', strokeThickness: 3, resolution: 2,
         })
         .setOrigin(0.5, 1)
         .setDepth(22);
@@ -105,9 +106,18 @@ export class ShipEntity extends Phaser.GameObjects.Container {
     this.setCells(initialCells);
   }
 
+  private getFactionOutlineColor(): number {
+    if (this.faction === 'player') return 0x38bdf8;
+    if (this.faction === 'wingman') return 0x34d399;
+    if (this.faction === 'pirate') return 0xef4444;
+    const fac = getFactions().find((f) => f.id === this.factionId);
+    return fac ? Number.parseInt(fac.color.replace('#', ''), 16) : 0xfbbf24;
+  }
+
   setCells(nextCells: readonly PlacedModule[]): void {
     this.cells = nextCells.map((c) => ({ ...c }));
     this.stats = calculateShipStats(this.cells);
+    this.systems?.syncStats(this.stats);
     this.boundingRadius = calculateShipBoundingRadius(this.cells, TILE_SIZE);
     this.bodyRef.setCircle(this.boundingRadius, -this.boundingRadius, -this.boundingRadius);
 
@@ -138,16 +148,9 @@ export class ShipEntity extends Phaser.GameObjects.Container {
         const fillW = Math.max(1, barW * hpRatio);
         const barY = localY + TILE_SIZE * 0.42;
         this.add(this.scene.add.rectangle(localX, barY, barW, 2.5, 0x090d16, 0.9));
-        this.add(
-          this.scene.add.rectangle(
-            localX - (barW - fillW) * 0.5,
-            barY,
-            fillW,
-            2.5,
-            hpRatio > 0.5 ? 0xfacc15 : 0xef4444,
-            1,
-          ),
-        );
+        this.add(this.scene.add.rectangle(
+          localX - (barW - fillW) * 0.5, barY, fillW, 2.5, hpRatio > 0.5 ? 0xfacc15 : 0xef4444, 1,
+        ));
       }
 
       if (def.category === 'thruster') {
@@ -155,17 +158,31 @@ export class ShipEntity extends Phaser.GameObjects.Container {
       }
     }
 
+    const outline = this.scene.add.graphics();
+    drawFactionOutline(outline, this.cells, this.getFactionOutlineColor(), TILE_SIZE);
+    this.add(outline);
+
     if (this.faction === 'player') {
       eventBus.emit('ship:updated', { shipCells: this.getCells(), stats: this.getStats() });
     }
   }
 
+  grantInvulnerability(seconds: number): void { this.systems.grantInvulnerability(seconds); }
+  applyRepairedCells(nextCells: readonly PlacedModule[]): void {
+    if (!this.destroyedFlag) this.setCells(nextCells);
+  }
+
   applyHit(gx: number, gy: number, damage: number): DamageCellResult {
-    if (this.destroyedFlag) {
-      return { hit: false, destroyedCell: null, detachedCells: [], remainingCells: [], coreDestroyed: false };
+    if (this.destroyedFlag || this.systems.isInvulnerable()) {
+      return { hit: false, destroyedCell: null, detachedCells: [], remainingCells: this.getCells(), coreDestroyed: false };
     }
 
-    const result = applyDamageToCell(this.cells, gx, gy, damage);
+    const shieldRes = this.systems.absorbDamage(damage);
+    if (shieldRes.overflow <= 0) {
+      return { hit: true, destroyedCell: null, detachedCells: [], remainingCells: this.getCells(), coreDestroyed: false, shieldAbsorbed: shieldRes.absorbed };
+    }
+
+    const result = applyDamageToCell(this.cells, gx, gy, shieldRes.overflow);
     if (!result.hit) return result;
 
     if (result.coreDestroyed) {
@@ -180,11 +197,8 @@ export class ShipEntity extends Phaser.GameObjects.Container {
       this.setCells(result.remainingCells);
       this.triggerHitFlash();
     }
-
-    if (this.faction === 'player') {
-      eventBus.emit('ship:damaged', { gx, gy, damage, coreDestroyed: result.coreDestroyed });
-    }
-    return result;
+    if (this.faction === 'player') eventBus.emit('ship:damaged', { gx, gy, damage, coreDestroyed: result.coreDestroyed });
+    return shieldRes.absorbed > 0 ? { ...result, shieldAbsorbed: shieldRes.absorbed } : result;
   }
 
   private triggerHitFlash(): void {
@@ -242,6 +256,7 @@ export class ShipEntity extends Phaser.GameObjects.Container {
     }
 
     this.labelText?.setPosition(this.x, this.y - this.boundingRadius - 10);
+    this.systems.update(dtSec, this);
   }
 
   private emitThrusterParticles(dtSec: number, forwardX: number, forwardY: number): void {
@@ -260,11 +275,7 @@ export class ShipEntity extends Phaser.GameObjects.Container {
       const worldX = this.x + offset.x * cos - offset.y * sin;
       const worldY = this.y + offset.x * sin + offset.y * cos;
       for (let i = 0; i < bursts; i++) {
-        this.exhaustEmitter.emitParticleAt(
-          worldX - forwardX * 4 + (Math.random() - 0.5) * 4,
-          worldY - forwardY * 4 + (Math.random() - 0.5) * 4,
-          1,
-        );
+        this.exhaustEmitter.emitParticleAt(worldX - forwardX * 4 + (Math.random() - 0.5) * 4, worldY - forwardY * 4 + (Math.random() - 0.5) * 4, 1);
       }
     }
   }
@@ -284,6 +295,7 @@ export class ShipEntity extends Phaser.GameObjects.Container {
     const def = core ? getModuleDef(core.moduleId) : undefined;
     return { hp: core?.hp ?? 0, maxHp: def?.maxHp ?? 100 };
   }
+  getShield(): { current: number; max: number } { return this.systems.getShield(); }
   isDestroyed(): boolean { return this.destroyedFlag; }
   getSpeed(): number { return this.bodyRef.velocity.length(); }
   stopVelocity(): void { this.bodyRef.velocity.set(0, 0); }
@@ -293,6 +305,7 @@ export class ShipEntity extends Phaser.GameObjects.Container {
 
   override destroy(fromScene?: boolean): void {
     this.hitFlashTimer?.remove(false);
+    this.systems.destroy();
     this.exhaustEmitter.destroy();
     this.labelText?.destroy();
     super.destroy(fromScene);

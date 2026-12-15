@@ -1,3 +1,4 @@
+import { isValidActiveMission, isValidMissionOffer } from './missions';
 import { getModuleDef } from './shipGrid';
 import type { SavedGameData } from './types';
 
@@ -217,6 +218,11 @@ export function deserializeGameState(raw: string | null): SavedGameData | null {
     if (playerState.wingmen !== undefined && (!Array.isArray(playerState.wingmen) || !playerState.wingmen.every(isValidWingman))) {
       return null;
     }
+    if (playerState.activeMissions !== undefined && (!Array.isArray(playerState.activeMissions) || !playerState.activeMissions.every(isValidActiveMission))) {
+      return null;
+    }
+    if (playerState.completedMissionCount !== undefined && !isFiniteNumber(playerState.completedMissionCount)) return null;
+    if (playerState.bossDefeated !== undefined && typeof playerState.bossDefeated !== 'boolean') return null;
     if (!isRecord(shipPosition) || !isFiniteNumber(shipPosition.x) || !isFiniteNumber(shipPosition.y)) {
       return null;
     }
@@ -245,8 +251,13 @@ export function deserializeGameState(raw: string | null): SavedGameData | null {
       if (st.productionBuffer !== undefined && !isValidNumberRecord(st.productionBuffer)) return null;
       if (st.hirePoolRefreshAtSec !== undefined && !isFiniteNumber(st.hirePoolRefreshAtSec)) return null;
       if (st.hirePool !== undefined && (!Array.isArray(st.hirePool) || !st.hirePool.every(isValidHireCandidate))) return null;
+      if (st.missionBoardRefreshAtSec !== undefined && !isFiniteNumber(st.missionBoardRefreshAtSec)) return null;
+      if (st.missionBoard !== undefined && (!Array.isArray(st.missionBoard) || !st.missionBoard.every(isValidMissionOffer))) return null;
     }
 
+    if (parsed.lastDockedStationName !== undefined && typeof parsed.lastDockedStationName !== 'string') {
+      return null;
+    }
     if (parsed.worldSim !== undefined && !isValidWorldSim(parsed.worldSim)) {
       return null;
     }
@@ -257,8 +268,15 @@ export function deserializeGameState(raw: string | null): SavedGameData | null {
   }
 }
 
+export interface SaveSummary {
+  exists: boolean;
+  savedAt?: number;
+  stationName?: string;
+  credits?: number;
+}
+
 export function saveGameState(data: SavedGameData, storage: StorageLike | undefined = resolveDefaultStorage()): boolean {
-  if (!storage) return false;
+  if (!storage || !isValidShipCells(data.playerState?.shipCells)) return false;
   try {
     storage.setItem(SAVE_STORAGE_KEY, serializeGameState(data));
     return true;
@@ -274,6 +292,17 @@ export function loadGameState(storage: StorageLike | undefined = resolveDefaultS
   } catch {
     return null;
   }
+}
+
+export function getSaveSummary(storage: StorageLike | undefined = resolveDefaultStorage()): SaveSummary {
+  const data = loadGameState(storage);
+  if (!data) return { exists: false };
+  return {
+    exists: true,
+    savedAt: data.savedAt,
+    stationName: data.lastDockedStationName,
+    credits: data.playerState.credits,
+  };
 }
 
 export function clearGameState(storage: StorageLike | undefined = resolveDefaultStorage()): void {

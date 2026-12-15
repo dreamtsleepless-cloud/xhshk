@@ -1,6 +1,6 @@
 export const TILE_SIZE = 24;
 
-export type ModuleCategory = 'core' | 'hull' | 'thruster' | 'weapon' | 'cargo' | 'reactor';
+export type ModuleCategory = 'core' | 'hull' | 'thruster' | 'weapon' | 'cargo' | 'reactor' | 'shield' | 'utility';
 
 export interface PlacedModule {
   gx: number;          // 网格相对坐标 X，核心永远固定在 (0, 0)
@@ -15,6 +15,15 @@ export interface ShipStats {
   powerBalance: number;    // 产出 - 消耗，小于 0 时武器与引擎效率减半
   cargoCapacity: number;
   weaponCells: PlacedModule[];
+  maxShield: number;
+  shieldRechargeRate: number;
+  shieldRechargeDelaySec: number;
+  repairPerTick: number;
+  repairIntervalSec: number;
+  droneCapacity: number;
+  ramProwCount: number;
+  ramDamageBonus: number;
+  ramRecoilReduction: number;
 }
 
 export interface StationState {
@@ -33,6 +42,8 @@ export interface StationState {
   productionBuffer?: Record<string, number>; // 连续生产/消耗小数缓冲
   hirePool?: HireCandidate[];              // 酒馆可雇佣僚机候选池
   hirePoolRefreshAtSec?: number;           // 酒馆池下次刷新时间戳
+  missionBoard?: MissionOffer[];           // 悬赏大厅可用合约
+  missionBoardRefreshAtSec?: number;       // 悬赏合约下次刷新时间戳
 }
 
 export interface PlayerState {
@@ -43,6 +54,9 @@ export interface PlayerState {
   reputation: Record<string, number>;      // 各派系好感（-100 到 100）
   wingmen?: WingmanState[];                // 已雇佣僚机编队
   wingmanOrder?: WingmanOrder;             // 当前僚机战术指令
+  activeMissions?: ActiveMission[];        // 已接取的悬赏任务（最多 3 个）
+  completedMissionCount?: number;          // 已完成悬赏计数
+  bossDefeated?: boolean;                  // 是否已击败失落星冢终局 Boss
 }
 
 export interface ModuleStats {
@@ -54,12 +68,28 @@ export interface ModuleStats {
   projectileSpeed?: number;
   cargoCapacity?: number;
   explosionDamage?: number;
+  ramDamageBonus?: number;
+  ramRecoilReduction?: number;
+  shieldMax?: number;
+  shieldRechargeRate?: number;
+  shieldRechargeDelaySec?: number;
+  repairAmount?: number;
+  repairIntervalSec?: number;
+  droneCapacity?: number;
+  droneDamage?: number;
+  droneRange?: number;
+  droneFireRateMs?: number;
+  piercing?: boolean;
+  pelletCount?: number;
+  spreadDeg?: number;
 }
 
 export interface ModuleDefinition {
   id: string;
   name: string;
   category: ModuleCategory;
+  shortCode?: string;
+  description?: string;
   mass: number;
   maxHp: number;
   powerDelta: number;
@@ -98,6 +128,7 @@ export interface FactionDefinition {
   color: string;
   specialties: string[];
   shortages: string[];
+  shopModules?: string[];
   station: StationConfig;
 }
 
@@ -145,6 +176,7 @@ export interface DamageCellResult {
   detachedCells: PlacedModule[];
   remainingCells: PlacedModule[];
   coreDestroyed: boolean;
+  shieldAbsorbed?: number;
 }
 
 export type TradeFailureReason =
@@ -325,6 +357,73 @@ export interface PriceHotspot {
   direction: 'surge' | 'drop';
 }
 
+export type MissionKind = 'bounty_hunt' | 'urgent_delivery' | 'warzone_clear';
+
+export type MissionStatus = 'active' | 'ready_to_claim' | 'expired';
+
+export interface MissionReward {
+  credits: number;
+  reputation: number;
+  bonusModuleId?: string;
+}
+
+export interface MissionOffer {
+  id: string;
+  kind: MissionKind;
+  factionId: string;
+  originStationId: string;
+  title: string;
+  description: string;
+  targetX: number;
+  targetY: number;
+  targetStationId?: string;
+  commodityId?: string;
+  requiredQuantity?: number;
+  timeLimitSec?: number;
+  targetBlueprintId?: string;
+  targetName?: string;
+  requiredKills?: number;
+  zoneRadius?: number;
+  reward: MissionReward;
+}
+
+export interface ActiveMission extends MissionOffer {
+  status: MissionStatus;
+  acceptedAtSec: number;
+  expiresAtSec?: number;
+  progress: number;
+  goal: number;
+}
+
+export interface BossZoneInfo {
+  id: string;
+  name: string;
+  x: number;
+  y: number;
+  radius: number;
+  bossName: string;
+  defeated: boolean;
+}
+
+export interface BossHudStatus {
+  name: string;
+  x: number;
+  y: number;
+  defeated: boolean;
+  active: boolean;
+  coreHp: number;
+  coreMaxHp: number;
+  shield: number;
+  maxShield: number;
+}
+
+export interface BossDefeatedPayload {
+  bossName: string;
+  bountyCredits: number;
+  droppedModules: number;
+  totalCredits: number;
+}
+
 export interface StarMapSnapshot {
   stations: StationState[];
   fleets: StarMapFleetDot[];
@@ -333,6 +432,8 @@ export interface StarMapSnapshot {
   playerX: number;
   playerY: number;
   hotspots: PriceHotspot[];
+  missions?: ActiveMission[];
+  bossZone?: BossZoneInfo;
 }
 
 export interface WorldState {
@@ -344,6 +445,7 @@ export interface WorldState {
 export interface SavedGameData {
   version: 1;
   savedAt: number;
+  lastDockedStationName?: string;
   playerState: PlayerState;
   shipPosition: { x: number; y: number };
   stations: StationState[];
@@ -371,6 +473,13 @@ export interface HudTelemetryPayload {
   viewportHeight: number;
   stations: StationBeacon[];
   dockHint: DockHint | null;
+  shield?: number;
+  maxShield?: number;
+  activeDrones?: number;
+  maxDrones?: number;
+  activeMissions?: ActiveMission[];
+  simTimeSec?: number;
+  bossStatus?: BossHudStatus;
 }
 
 export interface ToastPayload {
@@ -384,8 +493,18 @@ export interface PlayerDestroyedPayload {
   credits: number;
 }
 
+export type SoundKind =
+  | 'pulse'
+  | 'railgun'
+  | 'scatter'
+  | 'module_break'
+  | 'core_explosion'
+  | 'salvage'
+  | 'dock'
+  | 'trade';
+
 export interface GameEventMap {
-  'dock:open': { stationId: string; stationState: StationState; playerState: PlayerState };
+  'dock:open': { stationId: string; stationState: StationState; playerState: PlayerState; simTimeSec?: number };
   'dock:state-sync': { stationState: StationState; playerState: PlayerState };
   'dock:close': { stationId: string };
   'ship:updated': { shipCells: PlacedModule[]; stats: ShipStats };
@@ -398,7 +517,17 @@ export interface GameEventMap {
   'starmap:update': StarMapSnapshot;
   'starmap:toggle': undefined;
   'wingman:order': { order: WingmanOrder };
+  'boss:defeated': BossDefeatedPayload;
+  'sfx:play': { kind: SoundKind };
+  'audio:toggle': undefined;
+  'audio:state': { muted: boolean };
+  'session:started': { isNewSave: boolean; bossDefeated: boolean };
+  'pirate:destroyed': { isBoss: boolean };
+  'workshop:installed': { moduleId: string };
+  'mission:accepted': { missionId: string };
+  'wingman:hired': { wingmanId: string };
   'player:destroyed': PlayerDestroyedPayload;
+  'game:load-save': undefined;
   'game:restart': undefined;
   'game:reset-save': undefined;
 }

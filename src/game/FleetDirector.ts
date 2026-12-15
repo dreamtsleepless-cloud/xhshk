@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import { applyPlayerDiplomacyImpact, computePriceHotspots, normalizeDiplomacyMatrix } from '../core/diplomacy';
 import { getFactions } from '../core/economy';
 import { eventBus } from '../core/eventBus';
+import { BOSS_ZONE } from '../core/missions';
 import type { CombatFaction, FleetShipState, PlayerState, StationState, WorldFleet, WorldSimEvent, WorldSimState, WorldState } from '../core/types';
 import { createInitialWorldState, normalizeStationEconomy, removeFleetFromWorld, tickWorld } from '../core/worldSim';
 import { ShipEntity } from './entities/ShipEntity';
@@ -107,8 +108,15 @@ export class FleetDirector {
       fleets: this.worldState.sim.fleets.map((f) => ({ id: f.id, factionId: f.factionId, role: f.role, x: f.x, y: f.y, originStationId: f.originStationId, targetStationId: f.targetStationId })),
       diplomacyMatrix: matrix, playerReputation: { ...playerState.reputation }, playerX: playerShip.x, playerY: playerShip.y,
       hotspots: computePriceHotspots(this.worldState.stations, 5),
+      missions: (playerState.activeMissions ?? []).map((m) => ({ ...m, reward: { ...m.reward } })),
+      bossZone: {
+        id: BOSS_ZONE.id, name: BOSS_ZONE.name, x: BOSS_ZONE.x, y: BOSS_ZONE.y,
+        radius: BOSS_ZONE.radius, bossName: BOSS_ZONE.bossName, defeated: Boolean(playerState.bossDefeated),
+      },
     });
   }
+
+  getSimTimeSec(): number { return this.worldState.sim.simTimeSec; }
 
   private hydrateFleet(fleet: WorldFleet): void {
     const entries: HydratedShipEntry[] = [];

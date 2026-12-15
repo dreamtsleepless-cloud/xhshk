@@ -12,37 +12,19 @@ import {
   type ShipStats,
 } from './types';
 
-const ORTHOGONAL_DIRS: ReadonlyArray<readonly [number, number]> = [
-  [1, 0],
-  [-1, 0],
-  [0, 1],
-  [0, -1],
-];
-
+const ORTHOGONAL_DIRS: ReadonlyArray<readonly [number, number]> = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 const DEFAULT_MODULES = modulesData as ModuleDefinition[];
 const DEFAULT_BLUEPRINTS = blueprintsData as BlueprintDefinition[];
-
 const cellKey = (gx: number, gy: number): string => `${gx},${gy}`;
 const cloneCells = (cells: readonly PlacedModule[]): PlacedModule[] => cells.map((c) => ({ ...c }));
+const buildModuleMap = (catalog: readonly ModuleDefinition[]): Map<string, ModuleDefinition> =>
+  new Map(catalog.map((mod) => [mod.id, mod]));
 
-function buildModuleMap(catalog: readonly ModuleDefinition[]): Map<string, ModuleDefinition> {
-  return new Map(catalog.map((mod) => [mod.id, mod]));
-}
-
-export function getModuleCatalog(): readonly ModuleDefinition[] {
-  return DEFAULT_MODULES;
-}
-
-export function getModuleDef(
-  moduleId: string,
-  catalog: readonly ModuleDefinition[] = DEFAULT_MODULES,
-): ModuleDefinition | undefined {
+export function getModuleCatalog(): readonly ModuleDefinition[] { return DEFAULT_MODULES; }
+export function getModuleDef(moduleId: string, catalog: readonly ModuleDefinition[] = DEFAULT_MODULES): ModuleDefinition | undefined {
   return catalog.find((mod) => mod.id === moduleId);
 }
-
-export function getBlueprintCatalog(): readonly BlueprintDefinition[] {
-  return DEFAULT_BLUEPRINTS;
-}
+export function getBlueprintCatalog(): readonly BlueprintDefinition[] { return DEFAULT_BLUEPRINTS; }
 
 export function createShipFromBlueprint(
   blueprintId: string,
@@ -165,23 +147,39 @@ export function calculateShipStats(
   catalog: readonly ModuleDefinition[] = DEFAULT_MODULES,
 ): ShipStats {
   const modMap = buildModuleMap(catalog);
-  let totalMass = 0;
-  let totalThrust = 0;
-  let powerBalance = 0;
-  let cargoCapacity = 0;
-  const weaponCells: PlacedModule[] = [];
+  const stats: ShipStats = {
+    totalMass: 0, totalThrust: 0, powerBalance: 0, cargoCapacity: 0, weaponCells: [],
+    maxShield: 0, shieldRechargeRate: 0, shieldRechargeDelaySec: 0,
+    repairPerTick: 0, repairIntervalSec: 0, droneCapacity: 0,
+    ramProwCount: 0, ramDamageBonus: 0, ramRecoilReduction: 0,
+  };
+  const minPos = (cur: number, val?: number): number => (val && val > 0 ? (cur === 0 ? val : Math.min(cur, val)) : cur);
 
   for (const cell of cells) {
     const def = modMap.get(cell.moduleId);
     if (!def) throw new Error(`Unknown moduleId in shipCells: ${cell.moduleId}`);
-    totalMass += def.mass;
-    powerBalance += def.powerDelta;
-    totalThrust += def.stats.thrust ?? 0;
-    cargoCapacity += def.stats.cargoCapacity ?? 0;
-    if (def.category === 'weapon') weaponCells.push({ ...cell });
+    const s = def.stats;
+    stats.totalMass += def.mass;
+    stats.powerBalance += def.powerDelta;
+    stats.totalThrust += s.thrust ?? 0;
+    stats.cargoCapacity += s.cargoCapacity ?? 0;
+    stats.maxShield += s.shieldMax ?? 0;
+    stats.shieldRechargeRate += s.shieldRechargeRate ?? 0;
+    stats.shieldRechargeDelaySec = minPos(stats.shieldRechargeDelaySec, s.shieldRechargeDelaySec);
+    stats.repairPerTick += s.repairAmount ?? 0;
+    stats.repairIntervalSec = minPos(stats.repairIntervalSec, s.repairIntervalSec);
+    stats.droneCapacity += s.droneCapacity ?? 0;
+    if ((s.ramDamageBonus ?? 0) > 0) {
+      stats.ramProwCount += 1;
+      stats.ramDamageBonus = Math.min(3.2, stats.ramDamageBonus + (s.ramDamageBonus ?? 0));
+    }
+    stats.ramRecoilReduction = Math.min(0.85, Math.max(stats.ramRecoilReduction, s.ramRecoilReduction ?? 0));
+    if (def.category === 'weapon') stats.weaponCells.push({ ...cell });
   }
 
-  return { totalMass, totalThrust, powerBalance, cargoCapacity, weaponCells };
+  if (stats.maxShield > 0 && stats.shieldRechargeDelaySec === 0) stats.shieldRechargeDelaySec = 4;
+  if (stats.repairPerTick > 0 && stats.repairIntervalSec === 0) stats.repairIntervalSec = 2;
+  return stats;
 }
 
 export function getPowerEfficiency(powerBalance: number): number {

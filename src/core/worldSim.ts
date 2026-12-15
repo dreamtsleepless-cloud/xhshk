@@ -1,5 +1,6 @@
 import { addWarExhaustion, normalizeDiplomacyMatrix, setSymmetricRelation, stepDiplomacy, syncStandingMap } from './diplomacy';
 import { createInitialStations, getFactions } from './economy';
+import { ensureStationMissionBoard } from './missions';
 import { createShipFromBlueprint } from './shipGrid';
 import { ensureStationHirePool } from './tavern';
 import type { DiplomacyStanding, FleetShipState, StationState, WorldFleet, WorldSimEvent, WorldSimState, WorldState } from './types';
@@ -26,6 +27,7 @@ function cloneStation(st: StationState): StationState {
     ...(st.consumes ? { consumes: { ...st.consumes } } : {}),
     ...(st.productionBuffer ? { productionBuffer: { ...st.productionBuffer } } : {}),
     ...(st.hirePool ? { hirePool: st.hirePool.map((c) => ({ ...c })) } : {}),
+    ...(st.missionBoard ? { missionBoard: st.missionBoard.map((m) => ({ ...m, reward: { ...m.reward } })) } : {}),
   };
 }
 
@@ -72,16 +74,19 @@ export function areFactionsAtWar(
 }
 
 export function createInitialWorldState(stations?: readonly StationState[], savedSim?: WorldSimState): WorldState {
-  const normalizedStations = (stations ?? createInitialStations()).map(normalizeStationEconomy);
   const diplomacyMatrix = normalizeDiplomacyMatrix(savedSim?.diplomacyMatrix, savedSim?.diplomacy);
+  const standings = syncStandingMap(diplomacyMatrix);
+  const simTime = savedSim?.simTimeSec ?? 0;
+  const baseStations = (stations ?? createInitialStations()).map(normalizeStationEconomy);
+  const normalizedStations = baseStations.map((st) => ensureStationMissionBoard(st, baseStations, standings, simTime));
   const sim: WorldSimState = savedSim
     ? {
         simTimeSec: savedSim.simTimeSec, nextFleetSeq: savedSim.nextFleetSeq,
         dispatchCooldownSec: savedSim.dispatchCooldownSec, invasionCooldownSec: savedSim.invasionCooldownSec ?? 6,
         fleets: savedSim.fleets.map((f) => ({ ...cloneFleet(f), hydrated: false })),
-        diplomacy: syncStandingMap(diplomacyMatrix), diplomacyMatrix,
+        diplomacy: standings, diplomacyMatrix,
       }
-    : { simTimeSec: 0, nextFleetSeq: 1, dispatchCooldownSec: 0, invasionCooldownSec: 6, fleets: [], diplomacy: syncStandingMap(diplomacyMatrix), diplomacyMatrix };
+    : { simTimeSec: 0, nextFleetSeq: 1, dispatchCooldownSec: 0, invasionCooldownSec: 6, fleets: [], diplomacy: standings, diplomacyMatrix };
   return { stations: normalizedStations, sim, events: [] };
 }
 
@@ -129,8 +134,8 @@ function stepStationEconomy(rawStation: StationState, dtSec: number): StationSta
 }
 
 function buildFleetShips(fleetId: string, role: 'convoy' | 'invasion'): FleetShipState[] {
-  const leadBp = role === 'invasion' ? 'pirate_frigate' : 'convoy_freighter';
-  const leadName = role === 'invasion' ? '远征旗舰' : '商队货船';
+  const leadBp = role === 'invasion' ? 'faction_vanguard' : 'convoy_freighter';
+  const leadName = role === 'invasion' ? '远征先锋舰' : '商队货船';
   const escortName = role === 'invasion' ? '远征护卫艇' : '商队护航艇';
   return [
     { id: `${fleetId}_lead`, blueprintId: leadBp, name: leadName, role: 'lead', cells: createShipFromBlueprint(leadBp), offsetX: 0, offsetY: 0 },
@@ -200,6 +205,10 @@ export function tickWorld(world: WorldState, dtSec: number): WorldState {
   const dipStep = stepDiplomacy(baseMatrix, nextStations, dtSec);
   const matrix = dipStep.matrix;
   let standings = syncStandingMap(matrix);
+  const nextTimeSec = world.sim.simTimeSec + dtSec;
+  for (let i = 0; i < nextStations.length; i++) {
+    nextStations[i] = ensureStationMissionBoard(nextStations[i], nextStations, standings, nextTimeSec);
+  }
   const events: WorldSimEvent[] = [...dipStep.events];
   const stationById = new Map(nextStations.map((st) => [st.id, st]));
   const nextFleets: WorldFleet[] = [];

@@ -4,11 +4,12 @@ import { calculateShipStats } from '../core/shipGrid';
 import { MAX_WINGMEN } from '../core/tavern';
 import type { PlayerState, StationState } from '../core/types';
 import { installWarehouseModule, repairAllModules, uninstallModuleToWarehouse } from '../core/workshop';
+import { renderBountyTab } from './BountyView';
 import { renderMarketTab, renderShopTab } from './MarketView';
 import { renderTavernTab } from './TavernView';
 import { WorkshopView } from './WorkshopView';
 
-type DockTab = 'market' | 'workshop' | 'shop' | 'tavern';
+type DockTab = 'market' | 'workshop' | 'shop' | 'tavern' | 'bounty';
 
 export class DockModal {
   private readonly root: HTMLDivElement;
@@ -23,6 +24,8 @@ export class DockModal {
   private activeTab: DockTab = 'market';
   private stationState: StationState | null = null;
   private playerState: PlayerState | null = null;
+  private knownStations: StationState[] = [];
+  private simTimeSec = 0;
 
   constructor(mountEl: HTMLElement) {
     this.root = document.createElement('div');
@@ -44,6 +47,7 @@ export class DockModal {
           <button type="button" class="dock-tab" data-tab="workshop">拼船工坊</button>
           <button type="button" class="dock-tab" data-tab="shop">配件商店</button>
           <button type="button" class="dock-tab" data-tab="tavern">酒馆雇佣</button>
+          <button type="button" class="dock-tab" data-tab="bounty">悬赏大厅</button>
         </nav>
         <main class="dock-body" data-field="body"></main>
       </div>
@@ -69,12 +73,17 @@ export class DockModal {
 
     window.addEventListener('keydown', this.handleKeyDown);
     this.unsubscribers.push(
-      eventBus.on('dock:open', ({ stationState, playerState }) => {
+      eventBus.on('starmap:update', (snap) => {
+        if (snap.stations.length > 0) this.knownStations = snap.stations;
+      }),
+      eventBus.on('dock:open', ({ stationState, playerState, simTimeSec }) => {
+        this.simTimeSec = simTimeSec ?? 0;
         this.stationState = {
           ...stationState,
           inventory: { ...stationState.inventory },
           targetInventory: { ...stationState.targetInventory },
           ...(stationState.hirePool ? { hirePool: stationState.hirePool.map((c) => ({ ...c })) } : {}),
+          ...(stationState.missionBoard ? { missionBoard: stationState.missionBoard.map((m) => ({ ...m, reward: { ...m.reward } })) } : {}),
         };
         this.playerState = {
           ...playerState,
@@ -85,6 +94,9 @@ export class DockModal {
           reputation: { ...playerState.reputation },
           ...(playerState.wingmen
             ? { wingmen: playerState.wingmen.map((w) => ({ ...w, shipCells: w.shipCells.map((c) => ({ ...c })) })) }
+            : {}),
+          ...(playerState.activeMissions
+            ? { activeMissions: playerState.activeMissions.map((m) => ({ ...m, reward: { ...m.reward } })) }
             : {}),
         };
         this.activeTab = 'market';
@@ -157,12 +169,15 @@ export class DockModal {
       renderShopTab(this.bodyEl, this.playerState, this.stationState, marketCallbacks);
     } else if (this.activeTab === 'tavern') {
       renderTavernTab(this.bodyEl, this.playerState, this.stationState, marketCallbacks);
+    } else if (this.activeTab === 'bounty') {
+      renderBountyTab(this.bodyEl, this.playerState, this.stationState, this.knownStations, this.simTimeSec, marketCallbacks);
     } else {
       this.workshopView.render(this.bodyEl, this.playerState, {
         onInstall: (gx, gy, moduleId) => {
           const res = installWarehouseModule(this.playerState!, gx, gy, moduleId);
           if (!res.success) return eventBus.emit('ui:toast', { message: '无法安装到该格子', level: 'warning' });
           this.playerState = res.playerState;
+          eventBus.emit('workshop:installed', { moduleId });
           this.syncAndRender({ message: '模块已安装，舰船属性已更新', level: 'success' });
         },
         onUninstall: (gx, gy) => {

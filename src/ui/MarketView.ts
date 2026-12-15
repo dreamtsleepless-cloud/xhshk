@@ -2,11 +2,13 @@ import {
   buyCommodity,
   getCommodityCatalog,
   getCommodityPrice,
+  getFactions,
   sellCommodity,
 } from '../core/economy';
-import { getModuleCatalog } from '../core/shipGrid';
+import { eventBus } from '../core/eventBus';
 import type { PlayerState, StationState } from '../core/types';
-import { buyModuleFromShop } from '../core/workshop';
+import { buyModuleFromShop, getStationShopModules } from '../core/workshop';
+import { formatModuleCoreStats } from './WorkshopView';
 
 export interface MarketSyncCallbacks {
   onMutated: (
@@ -79,6 +81,9 @@ export function renderMarketTab(
     const handleBuy = (qty: number) => {
       const res = buyCommodity(player, station, item.id, qty);
       if (!res.success) return callbacks.onError(translateTradeError(res.reason));
+      eventBus.emit('trade:completed', {
+        stationId: station.id, commodityId: item.id, side: 'buy', quantity: qty, totalPrice: res.totalPrice,
+      });
       callbacks.onMutated(res.playerState, res.stationState, {
         message: `买入 ${qty} ${item.name} (-${res.totalPrice} CR)`,
         level: 'info',
@@ -88,6 +93,9 @@ export function renderMarketTab(
     const handleSell = (qty: number) => {
       const res = sellCommodity(player, station, item.id, qty);
       if (!res.success) return callbacks.onError(translateTradeError(res.reason));
+      eventBus.emit('trade:completed', {
+        stationId: station.id, commodityId: item.id, side: 'sell', quantity: qty, totalPrice: res.totalPrice,
+      });
       callbacks.onMutated(res.playerState, res.stationState, {
         message: `卖出 ${qty} ${item.name} (+${res.totalPrice} CR)`,
         level: 'success',
@@ -111,25 +119,36 @@ export function renderShopTab(
   station: StationState,
   callbacks: MarketSyncCallbacks,
 ): void {
+  const faction = getFactions().find((f) => f.id === station.factionId);
+  const { modules, specialtyIds } = getStationShopModules(station.factionId);
+
+  const banner = document.createElement('div');
+  banner.className = 'shop-faction-banner';
+  const specialtyNames = modules.filter((m) => specialtyIds.has(m.id)).map((m) => m.name);
+  banner.innerHTML = `
+    <strong>${faction?.name ?? station.factionId}军械库</strong>
+    <span>${specialtyNames.length > 0 ? `本派系特供流派模块：${specialtyNames.join(' · ')}` : '供应标准通用模块'}</span>
+  `;
+
   const grid = document.createElement('div');
   grid.className = 'shop-grid';
 
-  for (const def of getModuleCatalog()) {
-    if (def.category === 'core') continue;
+  for (const def of modules) {
     const owned = player.moduleWarehouse[def.id] ?? 0;
+    const isSpec = specialtyIds.has(def.id);
+    const powerText = def.powerDelta > 0 ? `+${def.powerDelta}` : String(def.powerDelta);
     const card = document.createElement('div');
-    card.className = 'shop-card';
+    card.className = `shop-card ${isSpec ? 'is-specialty' : ''}`;
     card.innerHTML = `
       <div class="shop-card-top">
         <span class="mod-dot" style="background:${def.color}"></span>
         <strong>${def.name}</strong>
+        ${isSpec ? '<span class="specialty-tag">派系特供</span>' : ''}
         <span class="shop-owned">仓库 x${owned}</span>
       </div>
+      <div class="shop-card-desc">${def.description ?? ''}</div>
       <div class="shop-card-stats">
-        质量 ${def.mass}t · 耐久 ${def.maxHp} · 电力 ${def.powerDelta > 0 ? '+' : ''}${def.powerDelta}
-        ${def.stats.thrust ? ` · 推力 +${def.stats.thrust}` : ''}
-        ${def.stats.damage ? ` · 伤害 ${def.stats.damage}` : ''}
-        ${def.stats.cargoCapacity ? ` · 货舱 +${def.stats.cargoCapacity}` : ''}
+        电力 ${powerText} · ${formatModuleCoreStats(def)}
       </div>
       <div class="shop-card-footer">
         <span class="price-val">${def.cost} CR</span>
@@ -148,5 +167,5 @@ export function renderShopTab(
   }
 
   container.innerHTML = '';
-  container.appendChild(grid);
+  container.append(banner, grid);
 }

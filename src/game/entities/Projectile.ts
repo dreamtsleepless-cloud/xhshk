@@ -9,6 +9,10 @@ export class Projectile extends Phaser.GameObjects.Image {
   damage = 10;
   vx = 0;
   vy = 0;
+  piercing = false;
+  prevX = 0;
+  prevY = 0;
+  readonly hitCells = new Set<string>();
   private remainingRange = 0;
   private maxLifetimeMs = 1200;
   private ageMs = 0;
@@ -31,12 +35,18 @@ export class Projectile extends Phaser.GameObjects.Image {
     range: number,
     owner: CombatFaction,
     tint: number,
+    options?: { piercing?: boolean; textureKey?: string },
   ): void {
+    this.setTexture(options?.textureKey ?? ASSET_KEYS.projectilePulse);
     this.setPosition(x, y);
+    this.prevX = x;
+    this.prevY = y;
     this.setRotation(rotation);
     this.vx = vx;
     this.vy = vy;
     this.damage = damage;
+    this.piercing = Boolean(options?.piercing);
+    this.hitCells.clear();
     this.remainingRange = range;
     const speed = Math.hypot(vx, vy);
     this.maxLifetimeMs = speed > 0 ? Math.max(300, (range / speed) * 1000 + 200) : 1000;
@@ -50,6 +60,8 @@ export class Projectile extends Phaser.GameObjects.Image {
   step(dtSec: number, deltaMs: number): void {
     if (!this.active) return;
 
+    this.prevX = this.x;
+    this.prevY = this.y;
     const dx = this.vx * dtSec;
     const dy = this.vy * dtSec;
     this.x += dx;
@@ -88,16 +100,17 @@ export class ProjectilePool {
     range: number,
     owner: CombatFaction,
     tint: number,
+    options?: { piercing?: boolean; textureKey?: string },
   ): Projectile {
     for (const proj of this.pool) {
       if (!proj.active) {
-        proj.launch(x, y, rotation, vx, vy, damage, range, owner, tint);
+        proj.launch(x, y, rotation, vx, vy, damage, range, owner, tint, options);
         return proj;
       }
     }
     const recycled = this.pool[this.cursor % this.pool.length];
     this.cursor += 1;
-    recycled.launch(x, y, rotation, vx, vy, damage, range, owner, tint);
+    recycled.launch(x, y, rotation, vx, vy, damage, range, owner, tint, options);
     return recycled;
   }
 

@@ -1,9 +1,12 @@
 import Phaser from 'phaser';
+import { eventBus } from '../../core/eventBus';
 import { getModuleDef, getPowerEfficiency, shipGridToWorld, worldToShipGrid } from '../../core/shipGrid';
-import { TILE_SIZE, type CombatFaction } from '../../core/types';
+import { TILE_SIZE, type CombatFaction, type DamageCellResult, type SoundKind } from '../../core/types';
 import { ASSET_KEYS } from '../ProceduralAssets';
-import { ProjectilePool } from '../entities/Projectile';
+import { ProjectilePool, type Projectile } from '../entities/Projectile';
 import type { ShipEntity } from '../entities/ShipEntity';
+import type { CombatEffects } from './CombatEffects';
+import { RammingHelper } from './RammingHelper';
 
 export interface CombatCallbacks {
   onDetachedModule: (x: number, y: number, moduleId: string, vx: number, vy: number) => void;
@@ -19,53 +22,54 @@ export class CombatManager {
   private readonly pool: ProjectilePool;
   private readonly sparkEmitter: Phaser.GameObjects.Particles.ParticleEmitter;
   private readonly explosionEmitter: Phaser.GameObjects.Particles.ParticleEmitter;
+  private readonly shieldSparkEmitter: Phaser.GameObjects.Particles.ParticleEmitter;
   private readonly cooldowns = new Map<string, number>();
+  private readonly ramming = new RammingHelper();
+  private effects?: CombatEffects;
 
-  constructor(scene: Phaser.Scene) {
+  constructor(scene: Phaser.Scene, effects?: CombatEffects) {
     this.scene = scene;
-    this.pool = new ProjectilePool(scene, 140);
+    this.effects = effects;
+    this.pool = new ProjectilePool(scene, 200);
 
     this.sparkEmitter = scene.add.particles(0, 0, ASSET_KEYS.particleGlow, {
-      lifespan: { min: 140, max: 260 },
-      speed: { min: 60, max: 180 },
-      scale: { start: 0.55, end: 0.05 },
-      alpha: { start: 1, end: 0 },
-      tint: [0xffffff, 0xfef08a, 0xf97316],
-      blendMode: Phaser.BlendModes.ADD,
-      emitting: false,
-    });
-    this.sparkEmitter.setDepth(28);
+      lifespan: { min: 140, max: 260 }, speed: { min: 60, max: 180 },
+      scale: { start: 0.55, end: 0.05 }, alpha: { start: 1, end: 0 },
+      tint: [0xffffff, 0xfef08a, 0xf97316], blendMode: Phaser.BlendModes.ADD, emitting: false,
+    }).setDepth(28);
+
+    this.shieldSparkEmitter = scene.add.particles(0, 0, ASSET_KEYS.particleGlow, {
+      lifespan: { min: 150, max: 280 }, speed: { min: 70, max: 190 },
+      scale: { start: 0.6, end: 0.05 }, alpha: { start: 0.95, end: 0 },
+      tint: [0xe0f2fe, 0x22d3ee, 0x06b6d4], blendMode: Phaser.BlendModes.ADD, emitting: false,
+    }).setDepth(28);
 
     this.explosionEmitter = scene.add.particles(0, 0, ASSET_KEYS.particleGlow, {
-      lifespan: { min: 240, max: 460 },
-      speed: { min: 45, max: 210 },
-      scale: { start: 1.05, end: 0.08 },
-      alpha: { start: 1, end: 0 },
-      tint: [0xffffff, 0xfdba74, 0xef4444, 0x38bdf8],
-      blendMode: Phaser.BlendModes.ADD,
-      emitting: false,
-    });
-    this.explosionEmitter.setDepth(29);
+      lifespan: { min: 240, max: 460 }, speed: { min: 45, max: 210 },
+      scale: { start: 1.05, end: 0.08 }, alpha: { start: 1, end: 0 },
+      tint: [0xffffff, 0xfdba74, 0xef4444, 0x38bdf8], blendMode: Phaser.BlendModes.ADD, emitting: false,
+    }).setDepth(29);
+  }
+
+  private getFactionTint(faction: CombatFaction): number {
+    return faction === 'player' ? 0x38bdf8 : faction === 'wingman' ? 0x22d3ee : faction === 'convoy' ? 0xfbbf24 : 0xf87171;
+  }
+
+  spawnDroneShot(
+    x: number, y: number, rotation: number, vx: number, vy: number,
+    damage: number, range: number, owner: CombatFaction, tint: number,
+  ): void {
+    this.pool.spawn(x, y, rotation, vx, vy, damage, range, owner, tint, { textureKey: ASSET_KEYS.projectileScatter });
   }
 
   fireShipWeapons(ship: ShipEntity, nowMs: number): boolean {
     if (ship.isDestroyed()) return false;
-
     const stats = ship.getStats();
     if (stats.weaponCells.length === 0) return false;
 
     const efficiency = getPowerEfficiency(stats.powerBalance);
-    const forwardX = Math.sin(ship.rotation);
-    const forwardY = -Math.cos(ship.rotation);
     const shipVel = ship.getVelocity();
-    const tint =
-      ship.faction === 'player'
-        ? 0x38bdf8
-        : ship.faction === 'wingman'
-          ? 0x22d3ee
-          : ship.faction === 'convoy'
-            ? 0xfbbf24
-            : 0xf87171;
+    const baseTint = this.getFactionTint(ship.faction);
     let firedAny = false;
 
     for (const weapon of stats.weaponCells) {
@@ -73,35 +77,48 @@ export class CombatManager {
       if (!def) continue;
 
       const damage = def.stats.damage ?? 15;
-      const baseFireRateMs = def.stats.fireRateMs ?? 350;
+      const cooldownMs = Math.round((def.stats.fireRateMs ?? 350) / efficiency);
       const range = def.stats.range ?? 520;
       const projSpeed = def.stats.projectileSpeed ?? 700;
+      const pelletCount = Math.max(1, def.stats.pelletCount ?? 1);
+      const spreadRad = Phaser.Math.DegToRad(def.stats.spreadDeg ?? 0);
+      const piercing = Boolean(def.stats.piercing);
+      const textureKey = piercing
+        ? ASSET_KEYS.projectileRailgun
+        : pelletCount > 1
+          ? ASSET_KEYS.projectileScatter
+          : ASSET_KEYS.projectilePulse;
+      const tint = piercing ? 0xa5b4fc : pelletCount > 1 ? 0xfb7185 : baseTint;
 
-      const cooldownMs = Math.round(baseFireRateMs / efficiency);
       const key = `${ship.shipId}:${weapon.gx},${weapon.gy}`;
-      const nextReady = this.cooldowns.get(key) ?? 0;
-      if (nowMs < nextReady) continue;
+      if (nowMs < (this.cooldowns.get(key) ?? 0)) continue;
 
       const muzzle = shipGridToWorld(ship.x, ship.y, ship.rotation, weapon.gx, weapon.gy, TILE_SIZE);
-      const spawnX = muzzle.x + forwardX * (TILE_SIZE * 0.6);
-      const spawnY = muzzle.y + forwardY * (TILE_SIZE * 0.6);
+      const fwdX = Math.sin(ship.rotation);
+      const fwdY = -Math.cos(ship.rotation);
+      const spawnX = muzzle.x + fwdX * (TILE_SIZE * 0.6);
+      const spawnY = muzzle.y + fwdY * (TILE_SIZE * 0.6);
 
-      this.pool.spawn(
-        spawnX,
-        spawnY,
-        ship.rotation,
-        shipVel.x * 0.35 + forwardX * projSpeed,
-        shipVel.y * 0.35 + forwardY * projSpeed,
-        damage,
-        range,
-        ship.faction,
-        tint,
-      );
+      for (let i = 0; i < pelletCount; i++) {
+        const t = pelletCount === 1 ? 0 : i / (pelletCount - 1) - 0.5;
+        const jitter = pelletCount > 1 ? (Math.random() - 0.5) * 0.04 : 0;
+        const angle = ship.rotation + t * spreadRad + jitter;
+        const dx = Math.sin(angle);
+        const dy = -Math.cos(angle);
+        this.pool.spawn(
+          spawnX, spawnY, angle,
+          shipVel.x * 0.35 + dx * projSpeed, shipVel.y * 0.35 + dy * projSpeed,
+          damage, range, ship.faction, tint, { piercing, textureKey },
+        );
+      }
 
       this.cooldowns.set(key, nowMs + cooldownMs);
       firedAny = true;
+      if (ship.faction === 'player') {
+        const sfx: SoundKind = piercing ? 'railgun' : pelletCount > 1 ? 'scatter' : 'pulse';
+        eventBus.emit('sfx:play', { kind: sfx });
+      }
     }
-
     return firedAny;
   }
 
@@ -113,121 +130,133 @@ export class CombatManager {
     callbacks: CombatCallbacks,
     convoyShips: readonly ShipEntity[] = [],
     wingmen: readonly ShipEntity[] = [],
+    nowMs: number = this.scene.time.now,
   ): void {
     this.pool.update(dtSec, deltaMs);
 
-    const hitList = (proj: { x: number; y: number; damage: number; owner: CombatFaction; deactivate: () => void }, targets: readonly ShipEntity[]): boolean => {
+    const resolveTargets = (proj: Projectile, targets: readonly ShipEntity[]): void => {
       for (const t of targets) {
-        if (t.isDestroyed()) continue;
-        if (this.tryHitShip(proj.x, proj.y, proj.damage, t, proj.owner, callbacks)) {
+        if (!proj.active || t.isDestroyed()) continue;
+        if (proj.piercing) {
+          this.tryPierceShip(proj, t, callbacks);
+        } else if (this.tryHitShip(proj.x, proj.y, proj.damage, t, proj.owner, callbacks)) {
           proj.deactivate();
-          return true;
+          return;
         }
       }
-      return false;
     };
 
     for (const proj of this.pool.getActive()) {
       if (proj.owner === 'player' || proj.owner === 'wingman') {
-        if (hitList(proj, pirates)) continue;
-        hitList(proj, convoyShips);
+        resolveTargets(proj, pirates);
+        if (proj.active) resolveTargets(proj, convoyShips);
       } else if (proj.owner === 'pirate') {
-        if (!playerShip.isDestroyed() && this.tryHitShip(proj.x, proj.y, proj.damage, playerShip, proj.owner, callbacks)) {
-          proj.deactivate();
-          continue;
-        }
-        if (hitList(proj, wingmen)) continue;
-        hitList(proj, convoyShips);
+        if (!playerShip.isDestroyed()) resolveTargets(proj, [playerShip]);
+        if (proj.active) resolveTargets(proj, wingmen);
+        if (proj.active) resolveTargets(proj, convoyShips);
       } else {
-        if (hitList(proj, pirates)) continue;
-        if (!playerShip.isDestroyed() && this.tryHitShip(proj.x, proj.y, proj.damage, playerShip, proj.owner, callbacks)) {
-          proj.deactivate();
-          continue;
-        }
-        hitList(proj, wingmen);
+        resolveTargets(proj, pirates);
+        if (proj.active && !playerShip.isDestroyed()) resolveTargets(proj, [playerShip]);
+        if (proj.active) resolveTargets(proj, wingmen);
+      }
+    }
+
+    this.ramming.resolveCollisions(nowMs, playerShip, pirates, convoyShips, wingmen, (target, gx, gy, damage, attacker, cx, cy) => {
+      const result = target.applyHit(gx, gy, damage);
+      if (result.hit) this.applyDamageOutcome(cx, cy, damage, target, attacker, result, callbacks);
+    });
+  }
+
+  private tryPierceShip(proj: Projectile, target: ShipEntity, callbacks: CombatCallbacks): void {
+    const segLen = Math.hypot(proj.x - proj.prevX, proj.y - proj.prevY);
+    const steps = Math.max(1, Math.ceil(segLen / (TILE_SIZE * 0.45)));
+    for (let s = 0; s <= steps; s++) {
+      if (!proj.active || target.isDestroyed()) return;
+      const t = steps === 0 ? 1 : s / steps;
+      const sx = proj.prevX + (proj.x - proj.prevX) * t;
+      const sy = proj.prevY + (proj.y - proj.prevY) * t;
+      if (Math.hypot(sx - target.x, sy - target.y) > target.getBoundingRadius() + 8) continue;
+
+      const { gx, gy } = worldToShipGrid(target.x, target.y, target.rotation, sx, sy, TILE_SIZE);
+      const cellKey = `${target.shipId}:${gx},${gy}`;
+      if (proj.hitCells.has(cellKey)) continue;
+
+      const shield = target.getShield();
+      const hasCell = target.getCells().some((c) => c.gx === gx && c.gy === gy);
+      if (!hasCell && !(shield.max > 0 && shield.current > 0)) continue;
+
+      const result = target.applyHit(gx, gy, proj.damage);
+      if (!result.hit) continue;
+
+      proj.hitCells.add(cellKey);
+      this.applyDamageOutcome(sx, sy, proj.damage, target, proj.owner, result, callbacks);
+      if ((result.shieldAbsorbed ?? 0) >= proj.damage || proj.hitCells.size >= 10) {
+        proj.deactivate();
+        return;
       }
     }
   }
 
   private tryHitShip(
-    projX: number,
-    projY: number,
-    damage: number,
-    target: ShipEntity,
-    attackerFaction: CombatFaction,
-    callbacks: CombatCallbacks,
+    projX: number, projY: number, damage: number, target: ShipEntity,
+    attackerFaction: CombatFaction, callbacks: CombatCallbacks,
   ): boolean {
-    const dist = Math.hypot(projX - target.x, projY - target.y);
-    if (dist > target.getBoundingRadius() + 8) return false;
-
+    if (Math.hypot(projX - target.x, projY - target.y) > target.getBoundingRadius() + 8) return false;
     const { gx, gy } = worldToShipGrid(target.x, target.y, target.rotation, projX, projY, TILE_SIZE);
     const result = target.applyHit(gx, gy, damage);
     if (!result.hit) return false;
+    this.applyDamageOutcome(projX, projY, damage, target, attackerFaction, result, callbacks);
+    return true;
+  }
 
+  private applyDamageOutcome(
+    hitX: number, hitY: number, damage: number, target: ShipEntity,
+    attackerFaction: CombatFaction, result: DamageCellResult, callbacks: CombatCallbacks,
+  ): void {
     callbacks.onShipDamaged?.(target, attackerFaction);
-    this.sparkEmitter.emitParticleAt(projX, projY, 6);
+    const fullyAbsorbed = (result.shieldAbsorbed ?? 0) >= damage && !result.destroyedCell && !result.coreDestroyed;
+    if (fullyAbsorbed) {
+      this.shieldSparkEmitter.emitParticleAt(hitX, hitY, 7);
+      return;
+    }
 
+    this.sparkEmitter.emitParticleAt(hitX, hitY, 6);
     if (result.coreDestroyed) {
       this.explosionEmitter.emitParticleAt(target.x, target.y, 26);
+      this.effects?.spawnShockwave(target.x, target.y, 130, 0xf97316, 400);
+      eventBus.emit('sfx:play', { kind: 'core_explosion' });
       this.scene.cameras.main.shake(200, 0.01);
     } else if (result.destroyedCell) {
-      const destroyedPos = shipGridToWorld(
-        target.x,
-        target.y,
-        target.rotation,
-        result.destroyedCell.gx,
-        result.destroyedCell.gy,
-        TILE_SIZE,
-      );
-      this.explosionEmitter.emitParticleAt(destroyedPos.x, destroyedPos.y, 14);
-      this.scene.cameras.main.shake(120, 0.005);
+      const pos = shipGridToWorld(target.x, target.y, target.rotation, result.destroyedCell.gx, result.destroyedCell.gy, TILE_SIZE);
+      this.explosionEmitter.emitParticleAt(pos.x, pos.y, result.detachedCells.length > 0 ? 22 : 14);
+      this.effects?.spawnShockwave(pos.x, pos.y, result.detachedCells.length > 0 ? 85 : 52, 0xfef08a, 280);
+      eventBus.emit('sfx:play', { kind: 'module_break' });
+      this.scene.cameras.main.shake(result.detachedCells.length > 0 ? 150 : 120, result.detachedCells.length > 0 ? 0.0065 : 0.005);
     } else {
       this.scene.cameras.main.shake(65, 0.0022);
     }
 
-    if (result.detachedCells.length > 0) {
-      for (const detached of result.detachedCells) {
-        const pos = shipGridToWorld(
-          target.x,
-          target.y,
-          target.rotation,
-          detached.gx,
-          detached.gy,
-          TILE_SIZE,
-        );
-        const dirX = pos.x - target.x;
-        const dirY = pos.y - target.y;
-        const len = Math.max(1, Math.hypot(dirX, dirY));
-        const speed = 45 + Math.random() * 55;
-        callbacks.onDetachedModule(
-          pos.x,
-          pos.y,
-          detached.moduleId,
-          (dirX / len) * speed,
-          (dirY / len) * speed,
-        );
-      }
+    for (const detached of result.detachedCells) {
+      const pos = shipGridToWorld(target.x, target.y, target.rotation, detached.gx, detached.gy, TILE_SIZE);
+      const len = Math.max(1, Math.hypot(pos.x - target.x, pos.y - target.y));
+      const speed = 45 + Math.random() * 55;
+      callbacks.onDetachedModule(pos.x, pos.y, detached.moduleId, ((pos.x - target.x) / len) * speed, ((pos.y - target.y) / len) * speed);
     }
 
     if (result.coreDestroyed) {
-      if (target.faction === 'pirate') {
-        callbacks.onPirateDestroyed(target);
-      } else if (target.faction === 'convoy') {
-        callbacks.onConvoyShipDestroyed?.(target);
-      } else if (target.faction === 'wingman') {
-        callbacks.onWingmanDestroyed?.(target);
-      } else {
-        callbacks.onPlayerDestroyed();
-      }
+      if (target.faction === 'pirate') callbacks.onPirateDestroyed(target);
+      else if (target.faction === 'convoy') callbacks.onConvoyShipDestroyed?.(target);
+      else if (target.faction === 'wingman') callbacks.onWingmanDestroyed?.(target);
+      else callbacks.onPlayerDestroyed();
     }
-
-    return true;
   }
 
   destroy(): void {
     this.pool.destroy();
     this.sparkEmitter.destroy();
+    this.shieldSparkEmitter.destroy();
     this.explosionEmitter.destroy();
     this.cooldowns.clear();
+    this.ramming.clear();
   }
 }

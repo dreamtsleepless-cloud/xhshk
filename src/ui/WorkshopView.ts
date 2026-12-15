@@ -16,19 +16,75 @@ const CATEGORY_SHORT: Record<ModuleDefinition['category'], string> = {
   weapon: '炮',
   cargo: '舱',
   reactor: '堆',
+  shield: '盾',
+  utility: '辅',
 };
 
-function formatModuleStat(def: ModuleDefinition): string {
+const CATEGORY_LABEL: Record<ModuleDefinition['category'], string> = {
+  core: '核心',
+  hull: '船体',
+  thruster: '推进',
+  weapon: '武器',
+  cargo: '货舱',
+  reactor: '反应堆',
+  shield: '护盾',
+  utility: '功能',
+};
+
+export function formatModuleCoreStats(def: ModuleDefinition): string {
+  const s = def.stats;
   const parts: string[] = [`质量 ${def.mass}t`, `耐久 ${def.maxHp}`];
-  if (def.powerDelta !== 0) parts.push(`电 ${def.powerDelta > 0 ? '+' : ''}${def.powerDelta}`);
-  if (def.stats.thrust) parts.push(`推力 +${def.stats.thrust}`);
-  if (def.stats.damage) parts.push(`伤害 ${def.stats.damage}`);
-  if (def.stats.cargoCapacity) parts.push(`货舱 +${def.stats.cargoCapacity}`);
+  if (s.thrust) parts.push(`推力 +${s.thrust}`);
+  if (s.damage) {
+    parts.push(`伤害 ${s.damage}${s.pelletCount ? `x${s.pelletCount}` : ''}`);
+    if (s.fireRateMs) parts.push(`冷却 ${(s.fireRateMs / 1000).toFixed(2)}s`);
+    if (s.range) parts.push(`射程 ${s.range}`);
+    if (s.piercing) parts.push('整排穿透');
+  }
+  if (s.shieldMax) parts.push(`护盾 +${s.shieldMax}`, `充能 ${s.shieldRechargeRate ?? 0}/s (脱战${s.shieldRechargeDelaySec ?? 4}s)`);
+  if (s.repairAmount) parts.push(`维修 +${s.repairAmount}/${s.repairIntervalSec ?? 2}s`);
+  if (s.droneCapacity) parts.push(`无人机 x${s.droneCapacity}`, `射程 ${s.droneRange ?? 440}`);
+  if (s.ramDamageBonus) parts.push(`撞击增伤 +${Math.round(s.ramDamageBonus * 100)}%`, `反伤减免 ${Math.round((s.ramRecoilReduction ?? 0) * 100)}%`);
+  if (s.cargoCapacity) parts.push(`货舱 +${s.cargoCapacity}`);
+  return parts.join(' · ');
+}
+
+function formatModuleCompact(def: ModuleDefinition): string {
+  const parts: string[] = [`${def.mass}t`, `HP ${def.maxHp}`];
+  parts.push(`电 ${def.powerDelta > 0 ? `+${def.powerDelta}` : def.powerDelta}`);
+  if (def.stats.damage) parts.push(`伤 ${def.stats.damage}${def.stats.pelletCount ? `x${def.stats.pelletCount}` : ''}`);
+  if (def.stats.shieldMax) parts.push(`盾 +${def.stats.shieldMax}`);
+  if (def.stats.repairAmount) parts.push(`修 +${def.stats.repairAmount}`);
+  if (def.stats.droneCapacity) parts.push(`机 x${def.stats.droneCapacity}`);
+  if (def.stats.ramDamageBonus) parts.push('撞角');
+  if (def.stats.thrust) parts.push(`推 +${def.stats.thrust}`);
+  if (def.stats.cargoCapacity) parts.push(`舱 +${def.stats.cargoCapacity}`);
   return parts.join(' · ');
 }
 
 export class WorkshopView {
   private selectedModuleId: string | null = null;
+
+  private updateInspector(el: HTMLElement, moduleId: string | null, placed?: PlacedModule): void {
+    const def = moduleId ? getModuleDef(moduleId) : undefined;
+    if (!def) {
+      el.innerHTML = `<div class="inspector-empty">悬停或选中左侧仓库模块 / 网格已装模块，即可查看特殊机制、电力消耗与核心数值。</div>`;
+      return;
+    }
+    const powerCls = def.powerDelta > 0 ? 'is-pos' : def.powerDelta < 0 ? 'is-neg' : 'is-zero';
+    const powerText = def.powerDelta > 0 ? `电力 +${def.powerDelta}` : def.powerDelta < 0 ? `耗电 ${def.powerDelta}` : '电力 0';
+    const hpNote = placed ? ` · 当前耐久 ${placed.hp}/${def.maxHp}` : '';
+    el.innerHTML = `
+      <div class="inspector-head">
+        <span class="mod-dot" style="background:${def.color}"></span>
+        <strong>${def.name}</strong>
+        <span class="inspector-cat">${CATEGORY_LABEL[def.category]}</span>
+        <span class="inspector-power ${powerCls}">${powerText}</span>
+      </div>
+      <div class="inspector-desc">${def.description ?? '标准舰载模块。'}</div>
+      <div class="inspector-stats">${formatModuleCoreStats(def)}${hpNote}</div>
+    `;
+  }
 
   render(container: HTMLElement, player: PlayerState, callbacks: WorkshopCallbacks): void {
     const warehouseEntries = Object.entries(player.moduleWarehouse).filter(([, qty]) => qty > 0);
@@ -39,13 +95,9 @@ export class WorkshopView {
       this.selectedModuleId = warehouseEntries[0][0];
     }
 
-    const cellMap = new Map<string, PlacedModule>(
-      player.shipCells.map((c) => [`${c.gx},${c.gy}`, c]),
-    );
+    const cellMap = new Map<string, PlacedModule>(player.shipCells.map((c) => [`${c.gx},${c.gy}`, c]));
     const validSet = new Set<string>(
-      this.selectedModuleId
-        ? getValidPlacementCoords(player.shipCells, this.selectedModuleId).map((c) => `${c.gx},${c.gy}`)
-        : [],
+      this.selectedModuleId ? getValidPlacementCoords(player.shipCells, this.selectedModuleId).map((c) => `${c.gx},${c.gy}`) : [],
     );
 
     const stats = calculateShipStats(player.shipCells);
@@ -58,10 +110,14 @@ export class WorkshopView {
     const layout = document.createElement('div');
     layout.className = 'workshop-layout';
 
+    const inspector = document.createElement('div');
+    inspector.className = 'workshop-inspector';
+    this.updateInspector(inspector, this.selectedModuleId);
+
     // 左栏：模块仓库
     const left = document.createElement('div');
     left.className = 'workshop-panel';
-    left.innerHTML = `<h4 class="panel-subtitle">模块仓库 (点击选中后点绿色网格安装)</h4>`;
+    left.innerHTML = `<h4 class="panel-subtitle">模块仓库 (选中后点绿色格安装)</h4>`;
     const list = document.createElement('div');
     list.className = 'warehouse-list';
 
@@ -84,8 +140,10 @@ export class WorkshopView {
             <span class="mod-name">${def.name}</span>
             <span class="mod-qty">x${qty}</span>
           </div>
-          <div class="mod-meta">${formatModuleStat(def)}</div>
+          <div class="mod-meta">${formatModuleCompact(def)}</div>
         `;
+        btn.addEventListener('mouseenter', () => this.updateInspector(inspector, modId));
+        btn.addEventListener('mouseleave', () => this.updateInspector(inspector, this.selectedModuleId));
         btn.addEventListener('click', () => {
           this.selectedModuleId = this.selectedModuleId === modId ? null : modId;
           this.render(container, player, callbacks);
@@ -95,12 +153,12 @@ export class WorkshopView {
     }
     left.appendChild(list);
 
-    // 中栏：9x9 拼装网格
+    // 中栏：9x9 拼装网格 + 模块机制详情卡
     const center = document.createElement('div');
     center.className = 'workshop-center';
     const gridHelp = document.createElement('div');
     gridHelp.className = 'grid-help';
-    gridHelp.textContent = '左键绿色高亮格安装 · 右键已装模块拆回仓库（核心不可拆）';
+    gridHelp.textContent = '左键绿色高亮格安装 · 右键已装模块拆回仓库 · 悬停查看机制说明';
     const grid = document.createElement('div');
     grid.className = 'workshop-grid';
     grid.addEventListener('contextmenu', (e) => e.preventDefault());
@@ -125,9 +183,11 @@ export class WorkshopView {
           cellEl.style.setProperty('--cell-color', def?.color ?? '#64748b');
           cellEl.title = `${def?.name ?? placed.moduleId} (${placed.hp}/${def?.maxHp ?? '?'}) (${gx},${gy})`;
           cellEl.innerHTML = `
-            <span class="cell-code">${def ? CATEGORY_SHORT[def.category] : '?'}</span>
+            <span class="cell-code">${def ? (def.shortCode ?? CATEGORY_SHORT[def.category]) : '?'}</span>
             <span class="cell-hp-bar" style="width:${hpPct}%"></span>
           `;
+          cellEl.addEventListener('mouseenter', () => this.updateInspector(inspector, placed.moduleId, placed));
+          cellEl.addEventListener('mouseleave', () => this.updateInspector(inspector, this.selectedModuleId));
           if (gx !== 0 || gy !== 0) {
             cellEl.addEventListener('contextmenu', (e) => {
               e.preventDefault();
@@ -145,11 +205,18 @@ export class WorkshopView {
         grid.appendChild(cellEl);
       }
     }
-    center.append(gridHelp, grid);
+    center.append(gridHelp, grid, inspector);
 
     // 右栏：属性实时预览 & 一键维修
     const right = document.createElement('div');
     right.className = 'workshop-panel';
+    const extraStats = [
+      stats.maxShield > 0 ? `<div class="stat-line"><span>能量护盾</span><strong class="text-ok">${stats.maxShield} (${stats.shieldRechargeRate}/s)</strong></div>` : '',
+      stats.repairPerTick > 0 ? `<div class="stat-line"><span>纳米维修</span><strong class="text-ok">+${stats.repairPerTick} / ${stats.repairIntervalSec}s</strong></div>` : '',
+      stats.droneCapacity > 0 ? `<div class="stat-line"><span>无人机编队</span><strong class="text-ok">${Math.min(6, stats.droneCapacity)} 架</strong></div>` : '',
+      stats.ramProwCount > 0 ? `<div class="stat-line"><span>重型撞角</span><strong class="text-ok">${stats.ramProwCount} 具 (减伤${Math.round(stats.ramRecoilReduction * 100)}%)</strong></div>` : '',
+    ].join('');
+
     right.innerHTML = `
       <h4 class="panel-subtitle">舰船实时性能</h4>
       <div class="stats-preview">
@@ -165,18 +232,13 @@ export class WorkshopView {
         </div>
         <div class="stat-line"><span>武器数量</span><strong>${stats.weaponCells.length} 门</strong></div>
         <div class="stat-line"><span>货舱容量</span><strong>${usedCargo} / ${stats.cargoCapacity}</strong></div>
+        ${extraStats}
       </div>
       <div class="repair-box">
         <div class="repair-info">
-          ${
-            repairQuote.missingHp > 0
-              ? `受损模块 ${repairQuote.damagedCount} 个（共缺 ${repairQuote.missingHp} 耐久）`
-              : '全船结构完好，无需维修'
-          }
+          ${repairQuote.missingHp > 0 ? `受损模块 ${repairQuote.damagedCount} 个（共缺 ${repairQuote.missingHp} 耐久）` : '全船结构完好，无需维修'}
         </div>
-        <button type="button" class="action-btn is-repair" data-action="repair" ${
-          repairQuote.missingHp === 0 || player.credits < repairQuote.totalCost ? 'disabled' : ''
-        }>
+        <button type="button" class="action-btn is-repair" data-action="repair" ${repairQuote.missingHp === 0 || player.credits < repairQuote.totalCost ? 'disabled' : ''}>
           ${repairQuote.missingHp > 0 ? `一键维修 (${repairQuote.totalCost} CR)` : '结构完好'}
         </button>
       </div>

@@ -1,12 +1,13 @@
-import { getUsedCargoVolume } from './economy';
+import { getFactions, getUsedCargoVolume } from './economy';
 import {
   calculateShipStats,
+  getModuleCatalog,
   getModuleDef,
   placeModule,
   removeModule,
   validateModulePlacement,
 } from './shipGrid';
-import type { ModuleDefinition, PlacedModule, PlayerState } from './types';
+import type { FactionDefinition, ModuleDefinition, PlacedModule, PlayerState } from './types';
 
 export const WORKSHOP_GRID_RADIUS = 4;
 
@@ -46,6 +47,9 @@ function clonePlayer(player: PlayerState): PlayerState {
     reputation: { ...player.reputation },
     ...(player.wingmen
       ? { wingmen: player.wingmen.map((w) => ({ ...w, shipCells: w.shipCells.map((c) => ({ ...c })) })) }
+      : {}),
+    ...(player.activeMissions
+      ? { activeMissions: player.activeMissions.map((m) => ({ ...m, reward: { ...m.reward } })) }
       : {}),
   };
 }
@@ -186,6 +190,39 @@ export function uninstallModuleToWarehouse(
   }
 
   return { success: true, playerState: next, returnedModules };
+}
+
+export const BASE_SHOP_MODULE_IDS = new Set([
+  'hull_scrap',
+  'thruster_ion',
+  'weapon_pulse',
+  'cargo_pod',
+  'reactor_mini',
+]);
+
+export function getStationShopModules(
+  factionId: string,
+  moduleCatalog: readonly ModuleDefinition[] = getModuleCatalog(),
+  factions: readonly FactionDefinition[] = getFactions(),
+): { modules: ModuleDefinition[]; specialtyIds: Set<string> } {
+  const faction = factions.find((f) => f.id === factionId);
+  const allowedIds = faction?.shopModules;
+  if (!allowedIds || allowedIds.length === 0) {
+    const modules = moduleCatalog.filter((m) => m.category !== 'core');
+    const specialtyIds = new Set(modules.filter((m) => !BASE_SHOP_MODULE_IDS.has(m.id)).map((m) => m.id));
+    return { modules, specialtyIds };
+  }
+
+  const byId = new Map(moduleCatalog.map((m) => [m.id, m]));
+  const modules: ModuleDefinition[] = [];
+  const specialtyIds = new Set<string>();
+  for (const id of allowedIds) {
+    const def = byId.get(id);
+    if (!def || def.category === 'core') continue;
+    modules.push(def);
+    if (!BASE_SHOP_MODULE_IDS.has(def.id)) specialtyIds.add(def.id);
+  }
+  return { modules, specialtyIds };
 }
 
 export function buyModuleFromShop(

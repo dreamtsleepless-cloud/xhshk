@@ -14,6 +14,7 @@ export class StarMapModal {
   private readonly canvas: HTMLCanvasElement;
   private readonly diplomacyEl: HTMLDivElement;
   private readonly hotspotsEl: HTMLDivElement;
+  private readonly missionsEl: HTMLDivElement;
   private readonly unsubscribers: Array<() => void> = [];
   private latestSnapshot: StarMapSnapshot | null = null;
   private isOpen = false;
@@ -28,6 +29,8 @@ export class StarMapModal {
           <div class="starmap-legend">
             <span>◆ 商队航线</span>
             <span style="color:#f87171">▲ 远征军 / 交战</span>
+            <span style="color:#f59e0b">✦ 悬赏目标</span>
+            <span style="color:#fb7185">☠ 失落星冢</span>
             <span style="color:#38bdf8">● 玩家舰船</span>
           </div>
           <button type="button" class="starmap-close-btn" data-action="close">关闭 (M)</button>
@@ -45,6 +48,10 @@ export class StarMapModal {
               <h3>星域物价热点</h3>
               <div data-field="hotspots">暂无异常波动</div>
             </section>
+            <section class="starmap-panel">
+              <h3>终局禁区与悬赏目标</h3>
+              <div data-field="missions">暂无悬赏目标</div>
+            </section>
           </aside>
         </div>
       </div>
@@ -54,6 +61,7 @@ export class StarMapModal {
     this.canvas = this.root.querySelector('canvas')!;
     this.diplomacyEl = this.root.querySelector('[data-field="diplomacy"]')!;
     this.hotspotsEl = this.root.querySelector('[data-field="hotspots"]')!;
+    this.missionsEl = this.root.querySelector('[data-field="missions"]')!;
 
     this.root.querySelector('[data-action="close"]')?.addEventListener('click', () => this.toggle(false));
     window.addEventListener('keydown', this.handleKeyDown);
@@ -105,12 +113,12 @@ export class StarMapModal {
     for (let x = 40; x < w; x += 60) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke(); }
     for (let y = 40; y < h; y += 60) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke(); }
 
-    const xs = [...snap.stations.map((s) => s.x), snap.playerX];
-    const ys = [...snap.stations.map((s) => s.y), snap.playerY];
-    const minX = Math.min(-1800, ...xs) - 300;
-    const maxX = Math.max(1800, ...xs) + 300;
-    const minY = Math.min(-1400, ...ys) - 300;
-    const maxY = Math.max(1600, ...ys) + 300;
+    const xs = [...snap.stations.map((s) => s.x), snap.playerX, ...(snap.missions?.map((m) => m.targetX) ?? []), ...(snap.bossZone ? [snap.bossZone.x] : [])];
+    const ys = [...snap.stations.map((s) => s.y), snap.playerY, ...(snap.missions?.map((m) => m.targetY) ?? []), ...(snap.bossZone ? [snap.bossZone.y] : [])];
+    const minX = Math.min(-1800, ...xs) - 350;
+    const maxX = Math.max(1800, ...xs) + 350;
+    const minY = Math.min(-1400, ...ys) - 350;
+    const maxY = Math.max(1600, ...ys) + 350;
     const scale = Math.min((w - 80) / Math.max(1, maxX - minX), (h - 80) / Math.max(1, maxY - minY));
     const toPx = (wx: number, wy: number) => ({
       x: w * 0.5 + (wx - (minX + maxX) * 0.5) * scale,
@@ -188,8 +196,49 @@ export class StarMapModal {
       ctx.fillText(`${st.name} [${fac?.name ?? st.factionId}]`, p.x, p.y - 16);
     }
 
-    // 玩家标记
+    // 终局禁区：失落星冢 & Boss 坐标
+    if (snap.bossZone) {
+      const bz = snap.bossZone;
+      const pb = toPx(bz.x, bz.y);
+      const rPx = Math.max(18, bz.radius * scale);
+      ctx.save();
+      ctx.setLineDash([5, 4]);
+      ctx.strokeStyle = bz.defeated ? 'rgba(74, 222, 128, 0.7)' : 'rgba(244, 63, 94, 0.85)';
+      ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(pb.x, pb.y, rPx, 0, Math.PI * 2); ctx.stroke();
+      ctx.restore();
+      ctx.fillStyle = bz.defeated ? 'rgba(34, 197, 94, 0.14)' : 'rgba(239, 68, 68, 0.16)';
+      ctx.beginPath(); ctx.arc(pb.x, pb.y, rPx, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = bz.defeated ? '#4ade80' : '#fb7185';
+      ctx.font = 'bold 14px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(bz.defeated ? '★' : '☠', pb.x, pb.y + 5);
+      ctx.font = 'bold 11px system-ui, sans-serif';
+      ctx.fillText(bz.defeated ? `${bz.name} [已肃清]` : `${bz.name} · Boss`, pb.x, pb.y - rPx - 6);
+    }
+
+    // 悬赏目标点标记
     const pp = toPx(snap.playerX, snap.playerY);
+    for (const m of snap.missions ?? []) {
+      const pm = toPx(m.targetX, m.targetY);
+      const color = m.status === 'ready_to_claim' ? '#4ade80' : m.kind === 'urgent_delivery' ? '#38bdf8' : '#f59e0b';
+      ctx.save();
+      ctx.setLineDash([3, 3]);
+      ctx.strokeStyle = color;
+      ctx.globalAlpha = 0.45;
+      ctx.beginPath(); ctx.moveTo(pp.x, pp.y); ctx.lineTo(pm.x, pm.y); ctx.stroke();
+      ctx.restore();
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.moveTo(pm.x, pm.y - 7); ctx.lineTo(pm.x + 7, pm.y); ctx.lineTo(pm.x, pm.y + 7); ctx.lineTo(pm.x - 7, pm.y);
+      ctx.closePath(); ctx.fill();
+      ctx.fillStyle = '#fef3c7';
+      ctx.font = '10px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(m.kind === 'bounty_hunt' ? '通缉目标' : m.kind === 'urgent_delivery' ? '加急交付' : '战区清剿', pm.x, pm.y - 11);
+    }
+
+    // 玩家标记
     ctx.fillStyle = '#38bdf8';
     ctx.strokeStyle = '#f8fafc';
     ctx.lineWidth = 1.5;
@@ -232,6 +281,15 @@ export class StarMapModal {
           </div>`,
             )
             .join('');
+
+    const bz = snap.bossZone;
+    const bossRow = bz
+      ? `<div class="hotspot-row"><div class="hotspot-top"><span style="color:${bz.defeated ? '#4ade80' : '#fb7185'}">☠ ${bz.name} (${bz.x}, ${bz.y})</span><strong>${bz.defeated ? '已肃清' : 'Boss 驻守'}</strong></div></div>`
+      : '';
+    const mRows = (snap.missions ?? [])
+      .map((m) => `<div class="hotspot-row"><div class="hotspot-top"><span>✦ ${m.title}</span><strong>(${m.targetX}, ${m.targetY})</strong></div></div>`)
+      .join('');
+    this.missionsEl.innerHTML = `${bossRow}${mRows || '<div class="hotspot-row">暂无已接悬赏（停靠空间站“悬赏大厅”接取）</div>'}`;
   }
 
   destroy(): void {
