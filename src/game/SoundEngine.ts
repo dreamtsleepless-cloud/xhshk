@@ -13,6 +13,8 @@ export class SoundEngine {
 
   constructor() {
     this.muted = this.readStoredMute();
+    window.addEventListener('touchstart', this.unlockContext, { passive: true });
+    window.addEventListener('touchend', this.unlockContext, { passive: true });
     window.addEventListener('pointerdown', this.unlockContext, { passive: true });
     window.addEventListener('keydown', this.unlockContext, { passive: true });
 
@@ -58,12 +60,20 @@ export class SoundEngine {
       const Ctor =
         window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
       if (!Ctor) return;
+      const isNew = !this.ctx;
       if (!this.ctx) {
         this.ctx = new Ctor();
         this.noiseBuffer = this.buildNoiseBuffer(this.ctx);
       }
       if (this.ctx.state === 'suspended') {
         void this.ctx.resume().catch(() => {});
+      }
+      if (isNew || this.ctx.state !== 'running') {
+        const silent = this.ctx.createBuffer(1, 1, 22050);
+        const src = this.ctx.createBufferSource();
+        src.buffer = silent;
+        src.connect(this.ctx.destination);
+        src.start(0);
       }
     } catch {
       // ignore in restricted environments
@@ -181,6 +191,8 @@ export class SoundEngine {
   }
 
   destroy(): void {
+    window.removeEventListener('touchstart', this.unlockContext);
+    window.removeEventListener('touchend', this.unlockContext);
     window.removeEventListener('pointerdown', this.unlockContext);
     window.removeEventListener('keydown', this.unlockContext);
     for (const unsub of this.unsubscribers) unsub();

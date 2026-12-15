@@ -9,22 +9,32 @@ body {
   margin: 0;
   padding: 0;
   width: 100%;
-  height: 100%;
+  height: 100dvh;
   overflow: hidden;
+  overscroll-behavior: none;
+  touch-action: none;
   background: #050814;
   color: #f8fafc;
   font-family: 'PingFang SC', 'Microsoft YaHei', system-ui, -apple-system, sans-serif;
   user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
 }
 
 #game-root {
   position: fixed;
   inset: 0;
+  width: 100%;
+  height: 100dvh;
+  touch-action: none;
 }
 
 #ui-root {
   position: fixed;
   inset: 0;
+  width: 100%;
+  height: 100dvh;
   pointer-events: none;
   z-index: 10;
 }
@@ -37,8 +47,8 @@ body {
 
 .hud-card {
   position: absolute;
-  top: 16px;
-  left: 16px;
+  top: max(16px, env(safe-area-inset-top));
+  left: max(16px, env(safe-area-inset-left));
   width: 264px;
   padding: 12px 14px;
   border-radius: 10px;
@@ -142,7 +152,7 @@ body {
 
 .toast-stack {
   position: absolute;
-  top: 16px;
+  top: max(16px, env(safe-area-inset-top));
   left: 50%;
   transform: translateX(-50%);
   display: flex;
@@ -402,8 +412,8 @@ body {
 
 .hud-controls {
   position: absolute;
-  left: 16px;
-  bottom: 14px;
+  left: max(16px, env(safe-area-inset-left));
+  bottom: max(14px, env(safe-area-inset-bottom));
   padding: 6px 10px;
   border-radius: 6px;
   background: rgba(15, 23, 42, 0.65);

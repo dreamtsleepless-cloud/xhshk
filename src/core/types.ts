@@ -530,4 +530,15 @@ export interface GameEventMap {
   'game:load-save': undefined;
   'game:restart': undefined;
   'game:reset-save': undefined;
+  'touch:input': {
+    joyActive: boolean;
+    dx: number;
+    dy: number;
+    magnitude: number;
+    firing: boolean;
+    autoAim: boolean;
+    braking: boolean;
+  };
+  'camera:zoom': { delta: number };
+  'dock:request': undefined;
 }

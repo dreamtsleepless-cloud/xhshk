@@ -64,6 +64,8 @@ function formatModuleCompact(def: ModuleDefinition): string {
 
 export class WorkshopView {
   private selectedModuleId: string | null = null;
+  private inspectedPlaced: PlacedModule | null = null;
+  private mode: 'install' | 'uninstall' = 'install';
 
   private updateInspector(el: HTMLElement, moduleId: string | null, placed?: PlacedModule): void {
     const def = moduleId ? getModuleDef(moduleId) : undefined;
@@ -112,7 +114,8 @@ export class WorkshopView {
 
     const inspector = document.createElement('div');
     inspector.className = 'workshop-inspector';
-    this.updateInspector(inspector, this.selectedModuleId);
+    const defaultId = this.inspectedPlaced ? this.inspectedPlaced.moduleId : this.selectedModuleId;
+    this.updateInspector(inspector, defaultId, this.inspectedPlaced ?? undefined);
 
     // 左栏：模块仓库
     const left = document.createElement('div');
@@ -143,9 +146,14 @@ export class WorkshopView {
           <div class="mod-meta">${formatModuleCompact(def)}</div>
         `;
         btn.addEventListener('mouseenter', () => this.updateInspector(inspector, modId));
-        btn.addEventListener('mouseleave', () => this.updateInspector(inspector, this.selectedModuleId));
+        btn.addEventListener('mouseleave', () => {
+          const curId = this.inspectedPlaced ? this.inspectedPlaced.moduleId : this.selectedModuleId;
+          this.updateInspector(inspector, curId, this.inspectedPlaced ?? undefined);
+        });
         btn.addEventListener('click', () => {
+          this.inspectedPlaced = null;
           this.selectedModuleId = this.selectedModuleId === modId ? null : modId;
+          this.mode = 'install';
           this.render(container, player, callbacks);
         });
         list.appendChild(btn);
@@ -153,12 +161,28 @@ export class WorkshopView {
     }
     left.appendChild(list);
 
-    // 中栏：9x9 拼装网格 + 模块机制详情卡
+    // 中栏：模式切换 + 9x9 拼装网格 + 模块机制详情卡
     const center = document.createElement('div');
     center.className = 'workshop-center';
+    const modeBar = document.createElement('div');
+    modeBar.className = 'workshop-mode-bar';
+    modeBar.innerHTML = `
+      <button type="button" class="mode-switch-btn ${this.mode === 'install' ? 'is-active' : ''}" data-mode="install">安装模式</button>
+      <button type="button" class="mode-switch-btn ${this.mode === 'uninstall' ? 'is-active is-danger' : ''}" data-mode="uninstall">拆除模式</button>
+    `;
+    modeBar.querySelectorAll<HTMLButtonElement>('[data-mode]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.mode = btn.dataset.mode === 'uninstall' ? 'uninstall' : 'install';
+        this.render(container, player, callbacks);
+      });
+    });
+
     const gridHelp = document.createElement('div');
     gridHelp.className = 'grid-help';
-    gridHelp.textContent = '左键绿色高亮格安装 · 右键已装模块拆回仓库 · 悬停查看机制说明';
+    gridHelp.textContent =
+      this.mode === 'uninstall'
+        ? '拆除模式：点击已装模块即可拆回仓库（核心不可拆）'
+        : '点选绿格安装 · 点击已装模块查看详情 · 右键或切拆除模式拆卸';
     const grid = document.createElement('div');
     grid.className = 'workshop-grid';
     grid.addEventListener('contextmenu', (e) => e.preventDefault());
@@ -179,6 +203,7 @@ export class WorkshopView {
           const hpPct = def ? Math.round((placed.hp / def.maxHp) * 100) : 100;
           cellEl.classList.add('is-occupied');
           if (gx === 0 && gy === 0) cellEl.classList.add('is-core');
+          else if (this.mode === 'uninstall') cellEl.classList.add('is-removable');
           if (hpPct < 100) cellEl.classList.add('is-damaged');
           cellEl.style.setProperty('--cell-color', def?.color ?? '#64748b');
           cellEl.title = `${def?.name ?? placed.moduleId} (${placed.hp}/${def?.maxHp ?? '?'}) (${gx},${gy})`;
@@ -187,25 +212,41 @@ export class WorkshopView {
             <span class="cell-hp-bar" style="width:${hpPct}%"></span>
           `;
           cellEl.addEventListener('mouseenter', () => this.updateInspector(inspector, placed.moduleId, placed));
-          cellEl.addEventListener('mouseleave', () => this.updateInspector(inspector, this.selectedModuleId));
+          cellEl.addEventListener('mouseleave', () => {
+            const curId = this.inspectedPlaced ? this.inspectedPlaced.moduleId : this.selectedModuleId;
+            this.updateInspector(inspector, curId, this.inspectedPlaced ?? undefined);
+          });
+          cellEl.addEventListener('click', () => {
+            if (this.mode === 'uninstall' && (gx !== 0 || gy !== 0)) {
+              this.inspectedPlaced = null;
+              callbacks.onUninstall(gx, gy);
+              return;
+            }
+            this.inspectedPlaced = placed;
+            this.updateInspector(inspector, placed.moduleId, placed);
+          });
           if (gx !== 0 || gy !== 0) {
             cellEl.addEventListener('contextmenu', (e) => {
               e.preventDefault();
+              this.inspectedPlaced = null;
               callbacks.onUninstall(gx, gy);
             });
           }
-        } else if (isValid && this.selectedModuleId) {
+        } else if (this.mode === 'install' && isValid && this.selectedModuleId) {
           const targetMod = this.selectedModuleId;
           cellEl.classList.add('is-valid');
           cellEl.title = `安装到 (${gx}, ${gy})`;
           cellEl.textContent = '+';
-          cellEl.addEventListener('click', () => callbacks.onInstall(gx, gy, targetMod));
+          cellEl.addEventListener('click', () => {
+            this.inspectedPlaced = null;
+            callbacks.onInstall(gx, gy, targetMod);
+          });
         }
 
         grid.appendChild(cellEl);
       }
     }
-    center.append(gridHelp, grid, inspector);
+    center.append(modeBar, gridHelp, grid, inspector);
 
     // 右栏：属性实时预览 & 一键维修
     const right = document.createElement('div');

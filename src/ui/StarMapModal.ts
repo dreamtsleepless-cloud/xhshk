@@ -18,6 +18,12 @@ export class StarMapModal {
   private readonly unsubscribers: Array<() => void> = [];
   private latestSnapshot: StarMapSnapshot | null = null;
   private isOpen = false;
+  private mapZoom = 1;
+  private panX = 0;
+  private panY = 0;
+  private dragPointerId: number | null = null;
+  private dragLastX = 0;
+  private dragLastY = 0;
 
   constructor(mountEl: HTMLElement) {
     this.root = document.createElement('div');
@@ -33,7 +39,12 @@ export class StarMapModal {
             <span style="color:#fb7185">☠ 失落星冢</span>
             <span style="color:#38bdf8">● 玩家舰船</span>
           </div>
-          <button type="button" class="starmap-close-btn" data-action="close">关闭 (M)</button>
+          <div class="starmap-header-actions">
+            <button type="button" class="starmap-zoom-btn" data-action="zoomIn" title="放大">＋</button>
+            <button type="button" class="starmap-zoom-btn" data-action="zoomOut" title="缩小">－</button>
+            <button type="button" class="starmap-zoom-btn" data-action="resetView" title="重置视图">居中</button>
+            <button type="button" class="starmap-close-btn" data-action="close">关闭 (M)</button>
+          </div>
         </header>
         <div class="starmap-body">
           <div class="starmap-canvas-wrap">
@@ -64,6 +75,15 @@ export class StarMapModal {
     this.missionsEl = this.root.querySelector('[data-field="missions"]')!;
 
     this.root.querySelector('[data-action="close"]')?.addEventListener('click', () => this.toggle(false));
+    this.root.querySelector('[data-action="zoomIn"]')?.addEventListener('click', () => this.adjustZoom(0.25));
+    this.root.querySelector('[data-action="zoomOut"]')?.addEventListener('click', () => this.adjustZoom(-0.25));
+    this.root.querySelector('[data-action="resetView"]')?.addEventListener('click', () => {
+      this.mapZoom = 1;
+      this.panX = 0;
+      this.panY = 0;
+      this.render();
+    });
+    this.bindCanvasGestures();
     window.addEventListener('keydown', this.handleKeyDown);
     this.unsubscribers.push(
       eventBus.on('starmap:update', (snap) => {
@@ -86,6 +106,41 @@ export class StarMapModal {
       this.toggle(false);
     }
   };
+
+  private adjustZoom(delta: number): void {
+    this.mapZoom = Math.max(0.7, Math.min(2.6, this.mapZoom + delta));
+    this.render();
+  }
+
+  private bindCanvasGestures(): void {
+    this.canvas.addEventListener('pointerdown', (e) => {
+      if (this.dragPointerId !== null) return;
+      this.dragPointerId = e.pointerId;
+      this.dragLastX = e.clientX;
+      this.dragLastY = e.clientY;
+      this.canvas.setPointerCapture?.(e.pointerId);
+    });
+    this.canvas.addEventListener('pointermove', (e) => {
+      if (e.pointerId !== this.dragPointerId) return;
+      const rect = this.canvas.getBoundingClientRect();
+      const scaleX = this.canvas.width / Math.max(1, rect.width);
+      const scaleY = this.canvas.height / Math.max(1, rect.height);
+      this.panX += (e.clientX - this.dragLastX) * scaleX;
+      this.panY += (e.clientY - this.dragLastY) * scaleY;
+      this.dragLastX = e.clientX;
+      this.dragLastY = e.clientY;
+      this.render();
+    });
+    const endDrag = (e: PointerEvent): void => {
+      if (e.pointerId === this.dragPointerId) this.dragPointerId = null;
+    };
+    this.canvas.addEventListener('pointerup', endDrag);
+    this.canvas.addEventListener('pointercancel', endDrag);
+    this.canvas.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      this.adjustZoom(e.deltaY > 0 ? -0.15 : 0.15);
+    }, { passive: false });
+  }
 
   toggle(force?: boolean): void {
     this.isOpen = force !== undefined ? force : !this.isOpen;
@@ -119,10 +174,11 @@ export class StarMapModal {
     const maxX = Math.max(1800, ...xs) + 350;
     const minY = Math.min(-1400, ...ys) - 350;
     const maxY = Math.max(1600, ...ys) + 350;
-    const scale = Math.min((w - 80) / Math.max(1, maxX - minX), (h - 80) / Math.max(1, maxY - minY));
+    const baseScale = Math.min((w - 80) / Math.max(1, maxX - minX), (h - 80) / Math.max(1, maxY - minY));
+    const scale = baseScale * this.mapZoom;
     const toPx = (wx: number, wy: number) => ({
-      x: w * 0.5 + (wx - (minX + maxX) * 0.5) * scale,
-      y: h * 0.5 + (wy - (minY + maxY) * 0.5) * scale,
+      x: w * 0.5 + this.panX + (wx - (minX + maxX) * 0.5) * scale,
+      y: h * 0.5 + this.panY + (wy - (minY + maxY) * 0.5) * scale,
     });
 
     const factions = new Map(getFactions().map((f) => [f.id, f]));

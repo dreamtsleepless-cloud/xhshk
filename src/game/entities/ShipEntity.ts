@@ -21,6 +21,9 @@ export interface ShipControlInput {
   aimWorldX: number;
   aimWorldY: number;
   usePointerAim: boolean;
+  touchThrustX?: number;
+  touchThrustY?: number;
+  touchThrottle?: number;
 }
 
 export interface ShipEntityOptions {
@@ -229,13 +232,28 @@ export class ShipEntity extends Phaser.GameObjects.Container {
       const diff = Phaser.Math.Angle.Wrap(targetAngle - this.rotation);
       const maxStep = turnSpeed * dtSec * 1.45;
       this.rotation = Phaser.Math.Angle.Wrap(this.rotation + Phaser.Math.Clamp(diff, -maxStep, maxStep));
+    } else if ((input.touchThrottle ?? 0) > 0 && (input.touchThrustX !== undefined || input.touchThrustY !== undefined)) {
+      const targetAngle = Math.atan2(input.touchThrustY ?? 0, input.touchThrustX ?? 0) + Math.PI / 2;
+      const diff = Phaser.Math.Angle.Wrap(targetAngle - this.rotation);
+      const maxStep = turnSpeed * dtSec * 1.45;
+      this.rotation = Phaser.Math.Angle.Wrap(this.rotation + Phaser.Math.Clamp(diff, -maxStep, maxStep));
     }
 
     const forwardX = Math.sin(this.rotation);
     const forwardY = -Math.cos(this.rotation);
     const accel = (this.stats.totalThrust / Math.max(1, this.stats.totalMass)) * efficiency * BASE_ACCEL_SCALE;
+    const touchThrottle = input.touchThrottle ?? 0;
 
-    if (input.thrustForward && accel > 0) {
+    if (touchThrottle > 0 && accel > 0) {
+      if (input.usePointerAim) {
+        this.bodyRef.velocity.x += (input.touchThrustX ?? 0) * accel * touchThrottle * dtSec;
+        this.bodyRef.velocity.y += (input.touchThrustY ?? 0) * accel * touchThrottle * dtSec;
+      } else {
+        this.bodyRef.velocity.x += forwardX * accel * touchThrottle * dtSec;
+        this.bodyRef.velocity.y += forwardY * accel * touchThrottle * dtSec;
+      }
+      this.emitThrusterParticles(dtSec, forwardX, forwardY);
+    } else if (input.thrustForward && accel > 0) {
       this.bodyRef.velocity.x += forwardX * accel * dtSec;
       this.bodyRef.velocity.y += forwardY * accel * dtSec;
       this.emitThrusterParticles(dtSec, forwardX, forwardY);

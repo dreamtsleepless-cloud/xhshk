@@ -79,10 +79,28 @@
   justify-content: center;
 }
 
+.starmap-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.starmap-zoom-btn {
+  padding: 5px 9px;
+  border-radius: 7px;
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  background: rgba(15, 23, 42, 0.85);
+  color: #7dd3fc;
+  font-size: 12px;
+  cursor: pointer;
+}
+
 .starmap-canvas {
   width: 100%;
   height: auto;
   display: block;
+  touch-action: none;
+  cursor: grab;
 }
 
 .starmap-side {
@@ -216,14 +234,49 @@
 
 .hud-right-stack {
   position: fixed;
-  top: 16px;
-  right: 16px;
+  top: max(16px, env(safe-area-inset-top));
+  right: max(16px, env(safe-area-inset-right));
   width: 256px;
   display: flex;
   flex-direction: column;
   gap: 8px;
   z-index: 16;
   pointer-events: none;
+}
+
+@media (max-width: 920px), (max-height: 500px) {
+  .starmap-backdrop {
+    padding: max(6px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) max(6px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
+  }
+
+  .starmap-dialog {
+    width: 100%;
+    max-height: calc(100dvh - 12px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  }
+
+  .starmap-header {
+    padding: 8px 12px;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .starmap-legend {
+    display: none;
+  }
+
+  .starmap-body {
+    grid-template-columns: 1.15fr 1fr;
+    gap: 10px;
+    padding: 10px;
+    -webkit-overflow-scrolling: touch;
+    touch-action: pan-y;
+  }
+}
+
+@media (max-width: 640px) {
+  .starmap-body {
+    grid-template-columns: 1fr;
+  }
 }
 
 .hud-top-right-bar {

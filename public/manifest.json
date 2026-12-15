@@ -1,0 +1,19 @@
+{
+  "name": "星海拾荒客",
+  "short_name": "星海拾荒客",
+  "description": "模块化拼船、星际跑商与太空断体拾荒动作游戏",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "landscape",
+  "background_color": "#050814",
+  "theme_color": "#050814",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

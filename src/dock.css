@@ -536,8 +536,117 @@
   color: #67e8f9;
 }
 
+.workshop-mode-bar {
+  display: flex;
+  gap: 8px;
+}
+
+.mode-switch-btn {
+  padding: 5px 12px;
+  border-radius: 6px;
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  background: rgba(15, 23, 42, 0.85);
+  color: #cbd5e1;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.mode-switch-btn.is-active {
+  border-color: #38bdf8;
+  background: rgba(56, 189, 248, 0.22);
+  color: #e0f2fe;
+}
+
+.mode-switch-btn.is-active.is-danger {
+  border-color: #f87171;
+  background: rgba(239, 68, 68, 0.25);
+  color: #fecaca;
+}
+
+.grid-cell.is-removable {
+  box-shadow: 0 0 0 1.5px rgba(248, 113, 113, 0.85) inset;
+}
+
 .shop-card-desc {
   font-size: 12px;
   color: #cbd5e1;
   line-height: 1.4;
+}
+
+@media (max-width: 920px), (max-height: 500px) {
+  .dock-backdrop {
+    padding: max(6px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) max(6px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
+  }
+
+  .dock-dialog {
+    width: 100%;
+    max-height: calc(100dvh - 12px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+    border-radius: 10px;
+  }
+
+  .dock-header {
+    padding: 8px 12px;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .dock-station-name {
+    font-size: 15px;
+  }
+
+  .dock-player-summary {
+    font-size: 11px;
+  }
+
+  .dock-tabs {
+    padding: 6px 10px 0;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .dock-tab {
+    padding: 6px 11px;
+    font-size: 12px;
+    white-space: nowrap;
+  }
+
+  .dock-body {
+    padding: 10px 12px;
+    -webkit-overflow-scrolling: touch;
+    touch-action: pan-y;
+  }
+
+  .workshop-layout {
+    grid-template-columns: 185px 1fr 180px;
+    gap: 10px;
+  }
+
+  .workshop-grid {
+    grid-template-columns: repeat(9, 28px);
+    grid-template-rows: repeat(9, 28px);
+    gap: 3px;
+    padding: 6px;
+  }
+
+  .grid-cell {
+    width: 28px;
+    height: 28px;
+    font-size: 11px;
+  }
+
+  .warehouse-list {
+    max-height: 220px;
+  }
+
+  .market-row {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+}
+
+@media (max-width: 640px) {
+  .workshop-layout {
+    grid-template-columns: 1fr;
+  }
 }

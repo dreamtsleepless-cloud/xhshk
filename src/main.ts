@@ -2,12 +2,14 @@ import Phaser from 'phaser';
 import './style.css';
 import './dock.css';
 import './starmap.css';
+import './mobile.css';
 import { SoundEngine } from './game/SoundEngine';
-import { SpaceScene } from './game/scenes/SpaceScene';
+import { createPhaserConfig } from './game/phaserConfig';
 import { DockModal } from './ui/DockModal';
 import { HudOverlay } from './ui/HudOverlay';
 import { MissionTrackerOverlay } from './ui/MissionTrackerOverlay';
 import { StarMapModal } from './ui/StarMapModal';
+import { TouchControls } from './ui/TouchControls';
 import { WingmanOrderBar } from './ui/WingmanOrderBar';
 
 const gameRoot = document.getElementById('game-root');
@@ -23,28 +25,20 @@ const missionTracker = new MissionTrackerOverlay(uiRoot);
 const dockModal = new DockModal(uiRoot);
 const starMapModal = new StarMapModal(uiRoot);
 const wingmanOrderBar = new WingmanOrderBar(uiRoot);
+const touchControls = new TouchControls(uiRoot);
 
-const game = new Phaser.Game({
-  type: Phaser.AUTO,
-  parent: gameRoot,
-  backgroundColor: '#050814',
-  scale: {
-    mode: Phaser.Scale.RESIZE,
-    autoCenter: Phaser.Scale.CENTER_BOTH,
-    width: window.innerWidth,
-    height: window.innerHeight,
-  },
-  physics: {
-    default: 'arcade',
-    arcade: {
-      gravity: { x: 0, y: 0 },
-      debug: false,
-    },
-  },
-  scene: [SpaceScene],
-});
+const game = new Phaser.Game(createPhaserConfig(gameRoot));
+
+const handleOrientationResize = (): void => {
+  window.setTimeout(() => {
+    game.scale.resize(window.innerWidth, window.innerHeight);
+  }, 120);
+};
+window.addEventListener('orientationchange', handleOrientationResize);
 
 window.addEventListener('beforeunload', () => {
+  window.removeEventListener('orientationchange', handleOrientationResize);
+  touchControls.destroy();
   wingmanOrderBar.destroy();
   starMapModal.destroy();
   dockModal.destroy();
