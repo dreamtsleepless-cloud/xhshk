@@ -1,0 +1,176 @@
+import { getModuleDef, getPowerEfficiency } from './shipGrid';
+import type { ModuleDefinition, PlacedModule, ShipStats } from './types';
+
+export const MIN_RAM_SPEED = 85;
+
+export interface ShieldState {
+  current: number;
+  max: number;
+  timeSinceHitSec: number;
+  rechargeDelaySec: number;
+  rechargeRate: number;
+}
+
+export interface RamImpactInput {
+  relSpeed: number;
+  attackerMass: number;
+  defenderMass: number;
+  attackerRamProws: number;
+  attackerRamBonus: number;
+  attackerRecoilReduction: number;
+  defenderRamProws: number;
+  defenderRamBonus: number;
+  defenderRecoilReduction: number;
+}
+
+export interface RamImpactResult {
+  triggered: boolean;
+  damageToDefender: number;
+  damageToAttacker: number;
+}
+
+export interface AutoRepairResult {
+  repaired: boolean;
+  nextCells: PlacedModule[];
+  nextAccumulatorSec: number;
+  totalHealed: number;
+}
+
+const clamp = (value: number, min: number, max: number): number => Math.max(min, Math.min(max, value));
+
+export function createShieldState(stats: ShipStats): ShieldState {
+  return {
+    current: Math.max(0, stats.maxShield),
+    max: Math.max(0, stats.maxShield),
+    timeSinceHitSec: Math.max(0, stats.shieldRechargeDelaySec),
+    rechargeDelaySec: Math.max(0, stats.shieldRechargeDelaySec),
+    rechargeRate: Math.max(0, stats.shieldRechargeRate),
+  };
+}
+
+export function syncShieldWithStats(state: ShieldState, stats: ShipStats): ShieldState {
+  const nextMax = Math.max(0, stats.maxShield);
+  if (nextMax === 0) {
+    return {
+      current: 0,
+      max: 0,
+      timeSinceHitSec: 0,
+      rechargeDelaySec: 0,
+      rechargeRate: 0,
+    };
+  }
+  const current = state.max === 0 ? nextMax : clamp(state.current, 0, nextMax);
+  return {
+    current,
+    max: nextMax,
+    timeSinceHitSec: state.timeSinceHitSec,
+    rechargeDelaySec: Math.max(0, stats.shieldRechargeDelaySec),
+    rechargeRate: Math.max(0, stats.shieldRechargeRate),
+  };
+}
+
+export function absorbDamageWithShield(
+  state: ShieldState,
+  damage: number,
+): { nextState: ShieldState; absorbed: number; overflow: number } {
+  if (damage <= 0 || state.max <= 0) {
+    return { nextState: { ...state }, absorbed: 0, overflow: Math.max(0, damage) };
+  }
+  const absorbed = Math.min(state.current, damage);
+  const overflow = Math.max(0, damage - absorbed);
+  return {
+    nextState: {
+      ...state,
+      current: Math.max(0, state.current - absorbed),
+      timeSinceHitSec: 0,
+    },
+    absorbed,
+    overflow,
+  };
+}
+
+export function tickShieldRecharge(
+  state: ShieldState,
+  dtSec: number,
+  powerEfficiency: number = 1,
+): ShieldState {
+  if (state.max <= 0 || !Number.isFinite(dtSec) || dtSec <= 0) {
+    return { ...state };
+  }
+  const nextTimeSinceHit = state.timeSinceHitSec + dtSec;
+  if (nextTimeSinceHit < state.rechargeDelaySec || state.current >= state.max) {
+    return { ...state, timeSinceHitSec: nextTimeSinceHit };
+  }
+  const rechargeWindow =
+    state.timeSinceHitSec >= state.rechargeDelaySec ? dtSec : nextTimeSinceHit - state.rechargeDelaySec;
+  const gain = state.rechargeRate * Math.max(0, powerEfficiency) * Math.max(0, rechargeWindow);
+  return {
+    ...state,
+    current: Math.min(state.max, state.current + gain),
+    timeSinceHitSec: nextTimeSinceHit,
+  };
+}
+
+export function calculateRamDamage(input: RamImpactInput): RamImpactResult {
+  if (!Number.isFinite(input.relSpeed) || input.relSpeed < MIN_RAM_SPEED) {
+    return { triggered: false, damageToDefender: 0, damageToAttacker: 0 };
+  }
+  const base = (input.relSpeed - MIN_RAM_SPEED) * 0.24;
+  const massRatioA = clamp(input.attackerMass / Math.max(12, input.defenderMass), 0.55, 2.0);
+  const massRatioB = clamp(input.defenderMass / Math.max(12, input.attackerMass), 0.55, 2.0);
+
+  const rawOnDefender = base * massRatioA * (input.attackerRamProws > 0 ? 1 + input.attackerRamBonus : 0.6);
+  const rawOnAttacker = base * massRatioB * (input.defenderRamProws > 0 ? 1 + input.defenderRamBonus : 0.6);
+
+  const damageToDefender = Math.max(1, Math.round(rawOnDefender * (1 - clamp(input.defenderRecoilReduction, 0, 0.85))));
+  const damageToAttacker = Math.max(1, Math.round(rawOnAttacker * (1 - clamp(input.attackerRecoilReduction, 0, 0.85))));
+  return { triggered: true, damageToDefender, damageToAttacker };
+}
+
+export function tickAutoRepair(
+  cells: readonly PlacedModule[],
+  accumulatorSec: number,
+  dtSec: number,
+  stats: ShipStats,
+  catalog?: readonly ModuleDefinition[],
+): AutoRepairResult {
+  const nextCells = cells.map((c) => ({ ...c }));
+  if (stats.repairPerTick <= 0 || stats.repairIntervalSec <= 0 || !Number.isFinite(dtSec) || dtSec <= 0) {
+    return { repaired: false, nextCells, nextAccumulatorSec: 0, totalHealed: 0 };
+  }
+
+  let acc = Math.max(0, accumulatorSec) + dtSec;
+  let totalHealed = 0;
+  const efficiency = getPowerEfficiency(stats.powerBalance);
+
+  while (acc >= stats.repairIntervalSec) {
+    acc -= stats.repairIntervalSec;
+    let budget = Math.max(1, Math.round(stats.repairPerTick * efficiency));
+
+    const damaged = nextCells
+      .map((cell, index) => {
+        const def = getModuleDef(cell.moduleId, catalog);
+        const maxHp = def?.maxHp ?? cell.hp;
+        const ratio = maxHp > 0 ? cell.hp / maxHp : 1;
+        return { cell, index, maxHp, ratio };
+      })
+      .filter((item) => item.cell.hp < item.maxHp)
+      .sort((a, b) => {
+        if (a.ratio !== b.ratio) return a.ratio - b.ratio;
+        const aCore = a.cell.gx === 0 && a.cell.gy === 0 ? 0 : 1;
+        const bCore = b.cell.gx === 0 && b.cell.gy === 0 ? 0 : 1;
+        return aCore - bCore;
+      });
+
+    for (const item of damaged) {
+      if (budget <= 0) break;
+      const missing = item.maxHp - item.cell.hp;
+      const heal = Math.min(budget, missing);
+      item.cell.hp += heal;
+      budget -= heal;
+      totalHealed += heal;
+    }
+  }
+
+  return { repaired: totalHealed > 0, nextCells, nextAccumulatorSec: acc, totalHealed };
+}
