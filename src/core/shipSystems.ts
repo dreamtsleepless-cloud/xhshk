@@ -21,6 +21,7 @@ export interface RamImpactInput {
   defenderRamProws: number;
   defenderRamBonus: number;
   defenderRecoilReduction: number;
+  isHostile?: boolean;
 }
 
 export interface RamImpactResult {
@@ -112,7 +113,7 @@ export function tickShieldRecharge(
 }
 
 export function calculateRamDamage(input: RamImpactInput): RamImpactResult {
-  if (!Number.isFinite(input.relSpeed) || input.relSpeed < MIN_RAM_SPEED) {
+  if (input.isHostile === false || !Number.isFinite(input.relSpeed) || input.relSpeed < MIN_RAM_SPEED) {
     return { triggered: false, damageToDefender: 0, damageToAttacker: 0 };
   }
   const base = (input.relSpeed - MIN_RAM_SPEED) * 0.24;

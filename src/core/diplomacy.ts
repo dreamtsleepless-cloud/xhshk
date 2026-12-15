@@ -250,6 +250,27 @@ export function applyPlayerDiplomacyImpact(
   };
 }
 
+export function isHostilePair(
+  factionA: string,
+  factionB: string,
+  diplomacy?: Readonly<Record<string, Readonly<Record<string, DiplomacyStanding>>>>,
+  options?: { playerReputation?: Readonly<Record<string, number>>; aggroPlayer?: boolean },
+): boolean {
+  const a = factionA === 'wingman' ? 'player' : factionA;
+  const b = factionB === 'wingman' ? 'player' : factionB;
+  if (a === b) return false;
+  if (a === 'pirate' || b === 'pirate') return true;
+
+  if (a === 'player' || b === 'player') {
+    if (options?.aggroPlayer) return true;
+    const other = a === 'player' ? b : a;
+    return (options?.playerReputation?.[other] ?? 0) <= HOSTILE_RELATION_THRESHOLD;
+  }
+
+  const standing = diplomacy?.[a]?.[b] ?? diplomacy?.[b]?.[a];
+  return standing === 'hostile' || standing === 'war';
+}
+
 export function computePriceHotspots(stations: readonly StationState[], maxCount = 5): PriceHotspot[] {
   const catalog = getCommodityCatalog();
   const candidates: PriceHotspot[] = [];

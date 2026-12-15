@@ -3,7 +3,7 @@ import { applyPlayerDiplomacyImpact, computePriceHotspots, normalizeDiplomacyMat
 import { getFactions } from '../core/economy';
 import { eventBus } from '../core/eventBus';
 import { BOSS_ZONE } from '../core/missions';
-import type { CombatFaction, FleetShipState, PlayerState, StationState, WorldFleet, WorldSimEvent, WorldSimState, WorldState } from '../core/types';
+import type { CombatFaction, DiplomacyStanding, FleetShipState, PlayerState, StationState, WorldFleet, WorldSimEvent, WorldSimState, WorldState } from '../core/types';
 import { createInitialWorldState, normalizeStationEconomy, removeFleetFromWorld, tickWorld } from '../core/worldSim';
 import { ShipEntity } from './entities/ShipEntity';
 import type { CombatManager } from './managers/CombatManager';
@@ -288,6 +288,12 @@ export class FleetDirector {
   }
 
   getActiveConvoyCount(): number { return this.worldState.sim.fleets.filter((f) => f.role === 'convoy').length; }
+  getDiplomacyStandings(): Readonly<Record<string, Readonly<Record<string, DiplomacyStanding>>>> { return this.worldState.sim.diplomacy; }
+  isShipAggroPlayer(shipId: string): boolean {
+    const ref = this.shipToFleet.get(shipId);
+    if (!ref) return false;
+    return Boolean(this.worldState.sim.fleets.find((f) => f.id === ref.fleetId)?.aggroPlayer);
+  }
 
   getSaveSnapshot(): { stations: StationState[]; worldSim: WorldSimState } {
     this.syncHydratedShipsToWorld();

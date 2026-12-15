@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { isHostilePair } from '../../core/diplomacy';
 import { eventBus } from '../../core/eventBus';
 import { getModuleDef, getPowerEfficiency, shipGridToWorld, worldToShipGrid } from '../../core/shipGrid';
 import { TILE_SIZE, type CombatFaction, type DamageCellResult, type SoundKind } from '../../core/types';
@@ -131,6 +132,7 @@ export class CombatManager {
     convoyShips: readonly ShipEntity[] = [],
     wingmen: readonly ShipEntity[] = [],
     nowMs: number = this.scene.time.now,
+    isHostilePairFn?: (a: ShipEntity, b: ShipEntity) => boolean,
   ): void {
     this.pool.update(dtSec, deltaMs);
 
@@ -161,10 +163,20 @@ export class CombatManager {
       }
     }
 
-    this.ramming.resolveCollisions(nowMs, playerShip, pirates, convoyShips, wingmen, (target, gx, gy, damage, attacker, cx, cy) => {
-      const result = target.applyHit(gx, gy, damage);
-      if (result.hit) this.applyDamageOutcome(cx, cy, damage, target, attacker, result, callbacks);
-    });
+    const defaultHostileCheck = (a: ShipEntity, b: ShipEntity): boolean =>
+      isHostilePair(a.faction === 'pirate' ? 'pirate' : a.factionId, b.faction === 'pirate' ? 'pirate' : b.factionId);
+    this.ramming.resolveCollisions(
+      nowMs,
+      playerShip,
+      pirates,
+      convoyShips,
+      wingmen,
+      isHostilePairFn ?? defaultHostileCheck,
+      (target, gx, gy, damage, attacker, cx, cy) => {
+        const result = target.applyHit(gx, gy, damage);
+        if (result.hit) this.applyDamageOutcome(cx, cy, damage, target, attacker, result, callbacks);
+      },
+    );
   }
 
   private tryPierceShip(proj: Projectile, target: ShipEntity, callbacks: CombatCallbacks): void {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyPlayerDiplomacyImpact } from '../src/core/diplomacy';
+import { applyPlayerDiplomacyImpact, isHostilePair } from '../src/core/diplomacy';
 import { getCommodityPrice } from '../src/core/economy';
 import { MAX_CONVOYS, MAX_INVASIONS, createInitialWorldState, tickWorld } from '../src/core/worldSim';
 
@@ -84,5 +84,30 @@ describe('diplomacy and station capture', () => {
     // 协助自由矿工联盟清剿海盗，提升好感度
     const assist = applyPlayerDiplomacyImpact(world, rep, { kind: 'assist_defense', factionId: 'free_miners' });
     expect(assist.reputation.free_miners).toBe(rep.free_miners + 10);
+  });
+
+  it('evaluates isHostilePair accurately for neutral, friendly, pirate, and war pairs', () => {
+    const world = createInitialWorldState();
+    const diplomacy = world.sim.diplomacy;
+    const neutralRep = { free_miners: 0, star_guild: 15, red_star_mercs: -10 };
+
+    // 玩家/僚机 vs 中立或友好派系 -> 非敌对
+    expect(isHostilePair('player', 'star_guild', diplomacy, { playerReputation: neutralRep })).toBe(false);
+    expect(isHostilePair('wingman', 'free_miners', diplomacy, { playerReputation: neutralRep })).toBe(false);
+    expect(isHostilePair('player', 'wingman', diplomacy, { playerReputation: neutralRep })).toBe(false);
+
+    // 玩家 vs 已敌对派系（声望 <= -25）或已被主动攻击激怒 -> 敌对
+    expect(isHostilePair('player', 'red_star_mercs', diplomacy, { playerReputation: { red_star_mercs: -25 } })).toBe(true);
+    expect(isHostilePair('player', 'star_guild', diplomacy, { playerReputation: neutralRep, aggroPlayer: true })).toBe(true);
+
+    // 海盗对所有阵营均敌对
+    expect(isHostilePair('player', 'pirate', diplomacy)).toBe(true);
+    expect(isHostilePair('wingman', 'pirate', diplomacy)).toBe(true);
+    expect(isHostilePair('star_guild', 'pirate', diplomacy)).toBe(true);
+
+    // 派系之间：星际商会与自由矿工中立，与红星佣兵团敌对
+    expect(isHostilePair('star_guild', 'free_miners', diplomacy)).toBe(false);
+    expect(isHostilePair('star_guild', 'red_star_mercs', diplomacy)).toBe(true);
+    expect(isHostilePair('star_guild', 'star_guild', diplomacy)).toBe(false);
   });
 });

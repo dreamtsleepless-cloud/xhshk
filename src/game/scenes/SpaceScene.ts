@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { isHostilePair } from '../../core/diplomacy';
 import { getUsedCargoVolume } from '../../core/economy';
 import { eventBus } from '../../core/eventBus';
 import { createShipFromBlueprint, getModuleDef } from '../../core/shipGrid';
@@ -47,6 +48,7 @@ export class SpaceScene extends Phaser.Scene {
   private respawnInvulnSec = 0;
   private lastDockedStationName?: string;
   private dockRequested = false;
+  private undockBufferSec = 0;
   private touchInput = { joyActive: false, dx: 0, dy: 0, magnitude: 0, firing: false, autoAim: false, braking: false };
   private worldTickElapsedMs = 0;
   private unsubscribers: Array<() => void> = [];
@@ -120,6 +122,7 @@ export class SpaceScene extends Phaser.Scene {
       eventBus.on('dock:close', () => {
         this.isDocked = false;
         this.fireQueued = false;
+        this.undockBufferSec = 2;
         this.playerShip.setCells(this.playerState.shipCells);
         this.wingmanBrain.syncFromPlayerState(this.playerState, this.playerShip);
         const snapshot = this.fleetDirector.getSaveSnapshot();
@@ -315,8 +318,36 @@ export class SpaceScene extends Phaser.Scene {
     this.pirateManager.update(dtSec, delta, time, this.playerShip, this.combatManager);
     this.encounterDirector.update(dtSec, time, this.fleetDirector.getSimTimeSec(), this.playerShip, this.playerState, this.combatManager);
     this.fleetDirector.update(dtSec, time, this.playerShip, allHostiles, this.combatManager, this.salvageManager, applyStations, this.playerState);
-    this.wingmanBrain.update(dtSec, time, this.playerShip, this.playerState, worldPoint.x, worldPoint.y, allHostiles, this.fleetDirector.getActiveConvoyShips(), this.combatManager);
-    this.droneManager.update(dtSec, time, [this.playerShip, ...allHostiles, ...this.fleetDirector.getActiveConvoyShips(), ...this.wingmanBrain.getShips()], this.combatManager);
+    const convoyShips = this.fleetDirector.getActiveConvoyShips();
+    const wingmen = this.wingmanBrain.getShips();
+    const diplomacy = this.fleetDirector.getDiplomacyStandings();
+    const isPairHostile = (a: ShipEntity, b: ShipEntity): boolean => {
+      const facA = a.faction === 'pirate' ? 'pirate' : a.faction === 'player' || a.faction === 'wingman' ? 'player' : a.factionId;
+      const facB = b.faction === 'pirate' ? 'pirate' : b.faction === 'player' || b.faction === 'wingman' ? 'player' : b.factionId;
+      const aggroPlayer = this.fleetDirector.isShipAggroPlayer(a.shipId) || this.fleetDirector.isShipAggroPlayer(b.shipId);
+      return isHostilePair(facA, facB, diplomacy, { playerReputation: this.playerState.reputation, aggroPlayer });
+    };
+
+    if (this.undockBufferSec > 0 && !this.playerShip.isDestroyed()) {
+      this.undockBufferSec = Math.max(0, this.undockBufferSec - dtSec);
+      for (const other of [...convoyShips, ...wingmen]) {
+        if (other.isDestroyed() || isPairHostile(this.playerShip, other)) continue;
+        const dx = other.x - this.playerShip.x;
+        const dy = other.y - this.playerShip.y;
+        const dist = Math.hypot(dx, dy);
+        const safeDist = this.playerShip.getBoundingRadius() + other.getBoundingRadius() + 48;
+        if (dist < safeDist) {
+          const nx = dist > 1e-4 ? dx / dist : 1;
+          const ny = dist > 1e-4 ? dy / dist : 0;
+          const nudge = ((safeDist - dist) / safeDist) * 140 * dtSec;
+          other.applyImpulse(nx * nudge, ny * nudge);
+          this.playerShip.applyImpulse(-nx * nudge * 0.5, -ny * nudge * 0.5);
+        }
+      }
+    }
+
+    this.wingmanBrain.update(dtSec, time, this.playerShip, this.playerState, worldPoint.x, worldPoint.y, allHostiles, convoyShips, this.combatManager);
+    this.droneManager.update(dtSec, time, [this.playerShip, ...allHostiles, ...convoyShips, ...wingmen], this.combatManager);
     this.combatManager.update(dtSec, delta, this.playerShip, allHostiles, {
       onDetachedModule: (x, y, moduleId, vx, vy) => this.salvageManager.spawnModule(x, y, moduleId, vx, vy),
       onPirateDestroyed: (pirate) => {
@@ -339,7 +370,7 @@ export class SpaceScene extends Phaser.Scene {
           destroyedPirates: this.pirateManager.getDestroyedCount(), collectedModules: this.salvageManager.getCollectedModuleCount(), credits: this.playerState.credits,
         });
       },
-    }, this.fleetDirector.getActiveConvoyShips(), this.wingmanBrain.getShips(), time);
+    }, convoyShips, wingmen, time, isPairHostile);
 
     this.salvageManager.update(dtSec, time, this.playerShip, this.playerState, this.keys.e.isDown);
 

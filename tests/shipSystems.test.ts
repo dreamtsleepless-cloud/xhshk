@@ -119,6 +119,21 @@ describe('shipSystems (Phase 3-A modules)', () => {
     expect(highSpeed.damageToDefender).toBeGreaterThan(100);
     // 70% recoil reduction keeps attacker damage much lower than unequipped defender
     expect(highSpeed.damageToAttacker).toBeLessThan(Math.round(highSpeed.damageToDefender * 0.15));
+
+    // 非敌对碰撞即使高速且装备重型撞角也必须强制 0 伤害
+    const neutralBump = calculateRamDamage({
+      relSpeed: 360,
+      attackerMass: 80,
+      defenderMass: 45,
+      attackerRamProws: 2,
+      attackerRamBonus: 3.2,
+      attackerRecoilReduction: 0.7,
+      defenderRamProws: 0,
+      defenderRamBonus: 0,
+      defenderRecoilReduction: 0,
+      isHostile: false,
+    });
+    expect(neutralBump).toEqual({ triggered: false, damageToDefender: 0, damageToAttacker: 0 });
   });
 
   it('repairs damaged modules every 2s prioritizing most-damaged cells and spills surplus', () => {

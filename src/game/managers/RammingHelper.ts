@@ -4,6 +4,7 @@ import { TILE_SIZE, type CombatFaction } from '../../core/types';
 import type { ShipEntity } from '../entities/ShipEntity';
 
 const RAM_COOLDOWN_MS = 450;
+const SOFT_PUSH_COOLDOWN_MS = 140;
 
 export type RamImpactHandler = (
   target: ShipEntity,
@@ -43,6 +44,7 @@ export class RammingHelper {
     pirates: readonly ShipEntity[],
     convoyShips: readonly ShipEntity[],
     wingmen: readonly ShipEntity[],
+    isHostilePairFn: (a: ShipEntity, b: ShipEntity) => boolean,
     onImpact: RamImpactHandler,
   ): void {
     const checkPair = (a: ShipEntity, b: ShipEntity): void => {
@@ -67,6 +69,18 @@ export class RammingHelper {
 
       const statsA = a.getStats();
       const statsB = b.getStats();
+      const massSum = Math.max(20, statsA.totalMass + statsB.totalMass);
+      const hostile = isHostilePairFn(a, b);
+
+      if (!hostile) {
+        // 非敌对船只：仅施加柔和的物理弹开/分离推力，强制 0 伤害、不降好感、不触发敌对
+        this.cooldowns.set(pairKey, nowMs + SOFT_PUSH_COOLDOWN_MS);
+        const softPush = Math.max(48, Math.min(115, relSpeed * 0.35));
+        a.applyImpulse(-nx * softPush * (statsB.totalMass / massSum) * 1.25, -ny * softPush * (statsB.totalMass / massSum) * 1.25);
+        b.applyImpulse(nx * softPush * (statsA.totalMass / massSum) * 1.25, ny * softPush * (statsA.totalMass / massSum) * 1.25);
+        return;
+      }
+
       const ram = calculateRamDamage({
         relSpeed,
         attackerMass: statsA.totalMass,
@@ -77,11 +91,11 @@ export class RammingHelper {
         defenderRamProws: statsB.ramProwCount,
         defenderRamBonus: statsB.ramDamageBonus,
         defenderRecoilReduction: statsB.ramRecoilReduction,
+        isHostile: true,
       });
 
       this.cooldowns.set(pairKey, nowMs + RAM_COOLDOWN_MS);
       const push = Math.max(70, Math.min(220, relSpeed * 0.55));
-      const massSum = Math.max(20, statsA.totalMass + statsB.totalMass);
       a.applyImpulse(-nx * push * (statsB.totalMass / massSum) * 1.4, -ny * push * (statsB.totalMass / massSum) * 1.4);
       b.applyImpulse(nx * push * (statsA.totalMass / massSum) * 1.4, ny * push * (statsA.totalMass / massSum) * 1.4);
 
@@ -104,6 +118,12 @@ export class RammingHelper {
     }
     for (const c of convoyShips) {
       checkPair(playerShip, c);
+      for (const w of wingmen) checkPair(w, c);
+    }
+    for (let i = 0; i < convoyShips.length; i++) {
+      for (let j = i + 1; j < convoyShips.length; j++) {
+        checkPair(convoyShips[i], convoyShips[j]);
+      }
     }
   }
 

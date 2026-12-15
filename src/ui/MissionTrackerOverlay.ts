@@ -1,6 +1,7 @@
 import { eventBus } from '../core/eventBus';
 import { MAX_ACTIVE_MISSIONS } from '../core/missions';
 import type { BossDefeatedPayload, HudTelemetryPayload, MissionKind } from '../core/types';
+import { FullscreenGuide } from './FullscreenGuide';
 import { OnboardingGuide } from './OnboardingGuide';
 
 const KIND_BADGE: Record<MissionKind, string> = {
@@ -12,6 +13,7 @@ const KIND_BADGE: Record<MissionKind, string> = {
 export class MissionTrackerOverlay {
   private readonly root: HTMLDivElement;
   private readonly audioBtn: HTMLButtonElement;
+  private readonly fullscreenGuide: FullscreenGuide;
   private readonly onboarding: OnboardingGuide;
   private readonly trackerBody: HTMLDivElement;
   private readonly trackerCount: HTMLSpanElement;
@@ -63,7 +65,9 @@ export class MissionTrackerOverlay {
     mountEl.appendChild(this.root);
 
     const rightStack = this.root.querySelector<HTMLDivElement>('[data-field="rightStack"]')!;
+    const topRightBar = rightStack.querySelector<HTMLDivElement>('.hud-top-right-bar')!;
     const tracker = rightStack.querySelector('.mission-tracker')!;
+    this.fullscreenGuide = new FullscreenGuide(topRightBar, this.root);
     this.onboarding = new OnboardingGuide(rightStack);
     rightStack.insertBefore(this.onboarding.getElement(), tracker);
 
@@ -161,6 +165,7 @@ export class MissionTrackerOverlay {
   }
 
   destroy(): void {
+    this.fullscreenGuide.destroy();
     this.onboarding.destroy();
     for (const unsub of this.unsubscribers) unsub();
     this.unsubscribers.length = 0;
