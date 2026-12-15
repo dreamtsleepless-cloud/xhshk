@@ -1,12 +1,14 @@
 import { getFactions, getUsedCargoVolume } from '../core/economy';
 import { eventBus } from '../core/eventBus';
 import { calculateShipStats } from '../core/shipGrid';
+import { MAX_WINGMEN } from '../core/tavern';
 import type { PlayerState, StationState } from '../core/types';
 import { installWarehouseModule, repairAllModules, uninstallModuleToWarehouse } from '../core/workshop';
 import { renderMarketTab, renderShopTab } from './MarketView';
+import { renderTavernTab } from './TavernView';
 import { WorkshopView } from './WorkshopView';
 
-type DockTab = 'market' | 'workshop' | 'shop';
+type DockTab = 'market' | 'workshop' | 'shop' | 'tavern';
 
 export class DockModal {
   private readonly root: HTMLDivElement;
@@ -41,6 +43,7 @@ export class DockModal {
           <button type="button" class="dock-tab is-active" data-tab="market">星际市场</button>
           <button type="button" class="dock-tab" data-tab="workshop">拼船工坊</button>
           <button type="button" class="dock-tab" data-tab="shop">配件商店</button>
+          <button type="button" class="dock-tab" data-tab="tavern">酒馆雇佣</button>
         </nav>
         <main class="dock-body" data-field="body"></main>
       </div>
@@ -71,13 +74,18 @@ export class DockModal {
           ...stationState,
           inventory: { ...stationState.inventory },
           targetInventory: { ...stationState.targetInventory },
+          ...(stationState.hirePool ? { hirePool: stationState.hirePool.map((c) => ({ ...c })) } : {}),
         };
         this.playerState = {
+          ...playerState,
           credits: playerState.credits,
           shipCells: playerState.shipCells.map((c) => ({ ...c })),
           cargo: { ...playerState.cargo },
           moduleWarehouse: { ...playerState.moduleWarehouse },
           reputation: { ...playerState.reputation },
+          ...(playerState.wingmen
+            ? { wingmen: playerState.wingmen.map((w) => ({ ...w, shipCells: w.shipCells.map((c) => ({ ...c })) })) }
+            : {}),
         };
         this.activeTab = 'market';
         this.root.classList.add('is-open');
@@ -123,7 +131,8 @@ export class DockModal {
     const stats = calculateShipStats(this.playerState.shipCells);
     const usedCargo = getUsedCargoVolume(this.playerState.cargo);
     const warehouseTotal = Object.values(this.playerState.moduleWarehouse).reduce((a, b) => a + b, 0);
-    this.summaryEl.textContent = `金币 ${this.playerState.credits} CR · 货舱 ${usedCargo}/${stats.cargoCapacity} · 仓库 ${warehouseTotal}`;
+    const wingmenTotal = this.playerState.wingmen?.length ?? 0;
+    this.summaryEl.textContent = `金币 ${this.playerState.credits} CR · 货舱 ${usedCargo}/${stats.cargoCapacity} · 仓库 ${warehouseTotal} · 僚机 ${wingmenTotal}/${MAX_WINGMEN}`;
 
     for (const btn of this.tabButtons) {
       btn.classList.toggle('is-active', btn.dataset.tab === this.activeTab);
@@ -146,6 +155,8 @@ export class DockModal {
       renderMarketTab(this.bodyEl, this.playerState, this.stationState, marketCallbacks);
     } else if (this.activeTab === 'shop') {
       renderShopTab(this.bodyEl, this.playerState, this.stationState, marketCallbacks);
+    } else if (this.activeTab === 'tavern') {
+      renderTavernTab(this.bodyEl, this.playerState, this.stationState, marketCallbacks);
     } else {
       this.workshopView.render(this.bodyEl, this.playerState, {
         onInstall: (gx, gy, moduleId) => {

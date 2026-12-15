@@ -14,7 +14,7 @@ export const MIN_PRICE_MULTIPLIER = 0.4;
 export const MAX_PRICE_MULTIPLIER = 2.8;
 
 const DEFAULT_COMMODITIES = commoditiesData as CommodityDefinition[];
-const DEFAULT_FACTIONS = factionsData as FactionDefinition[];
+const DEFAULT_FACTIONS = factionsData as unknown as FactionDefinition[];
 
 export function getCommodityCatalog(): readonly CommodityDefinition[] {
   return DEFAULT_COMMODITIES;
@@ -31,18 +31,48 @@ export function getFactions(): readonly FactionDefinition[] {
   return DEFAULT_FACTIONS;
 }
 
+function computeInitialSupplyRatio(
+  inventory: Readonly<Record<string, number>>,
+  targetInventory: Readonly<Record<string, number>>,
+  consumes?: Readonly<Record<string, number>>,
+): number {
+  const keys = consumes ? Object.keys(consumes) : [];
+  if (keys.length === 0) return 1;
+  let sum = 0;
+  for (const id of keys) {
+    const target = Math.max(1, targetInventory[id] ?? 1);
+    const inv = Math.max(0, inventory[id] ?? 0);
+    sum += Math.min(1, inv / target);
+  }
+  return Math.max(0, Math.min(1, sum / keys.length));
+}
+
 export function createInitialStations(
   factions: readonly FactionDefinition[] = DEFAULT_FACTIONS,
 ): StationState[] {
-  return factions.map((faction) => ({
-    id: faction.station.id,
-    name: faction.station.name,
-    factionId: faction.id,
-    x: faction.station.x,
-    y: faction.station.y,
-    inventory: { ...faction.station.initialInventory },
-    targetInventory: { ...faction.station.targetInventory },
-  }));
+  return factions.map((faction) => {
+    const maxGarrison = faction.station.maxGarrison ?? 100;
+    const garrisonStrength = faction.station.initialGarrison ?? maxGarrison;
+    const produces = faction.station.produces ? { ...faction.station.produces } : {};
+    const consumes = faction.station.consumes ? { ...faction.station.consumes } : {};
+    const inventory = { ...faction.station.initialInventory };
+    const targetInventory = { ...faction.station.targetInventory };
+    return {
+      id: faction.station.id,
+      name: faction.station.name,
+      factionId: faction.id,
+      x: faction.station.x,
+      y: faction.station.y,
+      inventory,
+      targetInventory,
+      produces,
+      consumes,
+      garrisonStrength,
+      maxGarrison,
+      supplyRatio: computeInitialSupplyRatio(inventory, targetInventory, consumes),
+      productionBuffer: {},
+    };
+  });
 }
 
 /**
@@ -113,11 +143,15 @@ export function getUsedCargoVolume(
 
 function clonePlayerState(player: PlayerState): PlayerState {
   return {
+    ...player,
     credits: player.credits,
     shipCells: player.shipCells.map((c) => ({ ...c })),
     cargo: { ...player.cargo },
     moduleWarehouse: { ...player.moduleWarehouse },
     reputation: { ...player.reputation },
+    ...(player.wingmen
+      ? { wingmen: player.wingmen.map((w) => ({ ...w, shipCells: w.shipCells.map((c) => ({ ...c })) })) }
+      : {}),
   };
 }
 
@@ -126,6 +160,10 @@ function cloneStationState(station: StationState): StationState {
     ...station,
     inventory: { ...station.inventory },
     targetInventory: { ...station.targetInventory },
+    ...(station.produces ? { produces: { ...station.produces } } : {}),
+    ...(station.consumes ? { consumes: { ...station.consumes } } : {}),
+    ...(station.productionBuffer ? { productionBuffer: { ...station.productionBuffer } } : {}),
+    ...(station.hirePool ? { hirePool: station.hirePool.map((c) => ({ ...c })) } : {}),
   };
 }
 

@@ -1,9 +1,12 @@
 import Phaser from 'phaser';
 import './style.css';
 import './dock.css';
+import './starmap.css';
 import { SpaceScene } from './game/scenes/SpaceScene';
 import { DockModal } from './ui/DockModal';
 import { HudOverlay } from './ui/HudOverlay';
+import { StarMapModal } from './ui/StarMapModal';
+import { WingmanOrderBar } from './ui/WingmanOrderBar';
 
 const gameRoot = document.getElementById('game-root');
 const uiRoot = document.getElementById('ui-root');
@@ -14,6 +17,8 @@ if (!gameRoot || !uiRoot) {
 
 const hudOverlay = new HudOverlay(uiRoot);
 const dockModal = new DockModal(uiRoot);
+const starMapModal = new StarMapModal(uiRoot);
+const wingmanOrderBar = new WingmanOrderBar(uiRoot);
 
 const game = new Phaser.Game({
   type: Phaser.AUTO,
@@ -36,6 +41,8 @@ const game = new Phaser.Game({
 });
 
 window.addEventListener('beforeunload', () => {
+  wingmanOrderBar.destroy();
+  starMapModal.destroy();
   dockModal.destroy();
   hudOverlay.destroy();
   game.destroy(true);

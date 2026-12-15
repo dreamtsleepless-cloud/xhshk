@@ -16,12 +16,18 @@ import {
 } from '../src/core/shipGrid';
 
 describe('shipGrid', () => {
-  it('loads all 6 module categories and 3 valid blueprints', () => {
+  it('loads all 6 module categories and all valid ship blueprints', () => {
     const categories = new Set(getModuleCatalog().map((m) => m.category));
     expect(categories).toEqual(new Set(['core', 'hull', 'thruster', 'weapon', 'cargo', 'reactor']));
 
     const blueprints = getBlueprintCatalog();
-    expect(blueprints.map((b) => b.id)).toEqual(['player_starter', 'pirate_raider', 'pirate_frigate']);
+    expect(blueprints.map((b) => b.id)).toEqual([
+      'player_starter',
+      'pirate_raider',
+      'pirate_frigate',
+      'convoy_freighter',
+      'convoy_escort',
+    ]);
 
     for (const bp of blueprints) {
       const cells = createShipFromBlueprint(bp.id);

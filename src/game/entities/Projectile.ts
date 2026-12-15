@@ -1,7 +1,8 @@
 import Phaser from 'phaser';
+import type { CombatFaction } from '../../core/types';
 import { ASSET_KEYS } from '../ProceduralAssets';
 
-export type CombatFaction = 'player' | 'pirate';
+export type { CombatFaction };
 
 export class Projectile extends Phaser.GameObjects.Image {
   owner: CombatFaction = 'player';

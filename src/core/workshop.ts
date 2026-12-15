@@ -38,11 +38,15 @@ export interface RepairQuote {
 
 function clonePlayer(player: PlayerState): PlayerState {
   return {
+    ...player,
     credits: player.credits,
     shipCells: player.shipCells.map((c) => ({ ...c })),
     cargo: { ...player.cargo },
     moduleWarehouse: { ...player.moduleWarehouse },
     reputation: { ...player.reputation },
+    ...(player.wingmen
+      ? { wingmen: player.wingmen.map((w) => ({ ...w, shipCells: w.shipCells.map((c) => ({ ...c })) })) }
+      : {}),
   };
 }
 

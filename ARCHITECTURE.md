@@ -28,3 +28,20 @@
   1. `npx tsc --noEmit` 零类型错误；
   2. `npm test` 全部单元测试通过；
   3. 启动 Vite 开发服务器，在内置浏览器打开页面确认画面正常渲染且 Console 零报错。
+
+## 6. 第二阶段扩展规范
+
+### 6.1 宏观模拟与微观具象化严格分离
+- **宏观模拟层（`src/core/worldSim.ts` 等纯逻辑模块）**：严格遵守 `src/core/` 纯逻辑铁律，**禁止** `import Phaser` 或访问 `window/document`。负责后台推进宏观舰队航线、派系外交演化、空间站驻防状态与视野外抽象结算，必须配备对应 Vitest 单元测试。
+- **微观具象化层（`src/game/FleetDirector.ts`）**：位于 `src/game/` 层，仅负责滞回窗口（Hysteresis）内的实体生命周期管理：
+  - 当宏观舰队进入玩家周围 **`2000px`** 半径内时，将其具象化为 `ShipEntity` 实例并接入战斗/拾荒循环；
+  - 当已具象化的舰队离开玩家 **`2500px`** 半径外时，及时回收销毁物理实体，并将最新世界坐标、航向/状态及剩余模块耐久（`PlacedModule[]`）写回宏观世界状态，防止幽灵实体堆积或状态丢失。
+- 配合 `SpaceScene.ts` 的 300 行上限红线，所有第二阶段场景级舰队编排、滞回调度与联动逻辑必须收口到 `FleetDirector.ts` 等专用模块，严禁直接膨胀 `SpaceScene.ts`。
+
+### 6.2 数据结构向后兼容的增量扩展
+- 对 `src/core/types.ts`（如 `PlayerState`、`StationState`、`SavedGameData`、`BlueprintDefinition`、`HudTelemetryPayload`、`GameEventMap`）及 `src/data/*.json` 仅做**向后兼容的增量扩展**：新增字段必须设为可选或通过归一化/工厂函数提供默认值，确保既有存档与全部现有单元测试（`tests/*.test.ts`）零破坏。
+- 扩展 `PlayerState` 或 `StationState` 字段时，必须同步维护 `src/core/economy.ts`（`clonePlayerState` / `cloneStationState`）、`src/core/workshop.ts`（`clonePlayer`）、`src/game/scenes/SpaceScene.ts` 与 `src/ui/DockModal.ts` 中的状态克隆逻辑，避免停靠交易或工坊同步时丢失新增字段。
+
+### 6.3 新增状态全量纳入现有存档系统
+- 所有新增的**舰队（fleets）**、**外交（diplomacy）**、**驻防（garrisons）**、**僚机（wingmen）**状态都必须纳入 `SavedGameData`，通过 `src/core/storage.ts`（`SAVE_STORAGE_KEY = 'xhshk_save_v1'`）统一执行序列化、反序列化校验与持久化。
+- `deserializeGameState` 必须向下兼容缺少第二阶段扩展字段的旧版 v1 存档（自动补全安全默认值），同时对已存在的新字段执行严格类型与结构校验，防止损坏存档导致运行时崩溃。

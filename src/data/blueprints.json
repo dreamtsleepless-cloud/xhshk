@@ -44,5 +44,39 @@
       { "gx": 1, "gy": 2, "moduleId": "thruster_ion" },
       { "gx": 0, "gy": 3, "moduleId": "cargo_pod" }
     ]
+  },
+  {
+    "id": "convoy_freighter",
+    "name": "商队货船",
+    "role": "convoy",
+    "tier": 1,
+    "cells": [
+      { "gx": 0, "gy": 0, "moduleId": "core_mk1" },
+      { "gx": 0, "gy": -1, "moduleId": "hull_scrap" },
+      { "gx": -1, "gy": 0, "moduleId": "cargo_pod" },
+      { "gx": 1, "gy": 0, "moduleId": "cargo_pod" },
+      { "gx": -1, "gy": 1, "moduleId": "cargo_pod" },
+      { "gx": 1, "gy": 1, "moduleId": "cargo_pod" },
+      { "gx": 0, "gy": 1, "moduleId": "hull_scrap" },
+      { "gx": 0, "gy": 2, "moduleId": "reactor_mini" },
+      { "gx": -1, "gy": 2, "moduleId": "thruster_ion" },
+      { "gx": 1, "gy": 2, "moduleId": "thruster_ion" }
+    ]
+  },
+  {
+    "id": "convoy_escort",
+    "name": "商队护航艇",
+    "role": "convoy",
+    "tier": 1,
+    "cells": [
+      { "gx": 0, "gy": 0, "moduleId": "core_mk1" },
+      { "gx": 0, "gy": -1, "moduleId": "weapon_pulse" },
+      { "gx": -1, "gy": -1, "moduleId": "weapon_pulse" },
+      { "gx": -1, "gy": 0, "moduleId": "hull_scrap" },
+      { "gx": 1, "gy": 0, "moduleId": "hull_scrap" },
+      { "gx": 0, "gy": 1, "moduleId": "reactor_mini" },
+      { "gx": -1, "gy": 1, "moduleId": "thruster_ion" },
+      { "gx": 1, "gy": 1, "moduleId": "thruster_ion" }
+    ]
   }
 ]

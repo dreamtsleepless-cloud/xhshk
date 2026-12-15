@@ -25,6 +25,14 @@ export interface StationState {
   y: number;
   inventory: Record<string, number>;       // 当前库存
   targetInventory: Record<string, number>; // 基准库存，低于基准则涨价，高于则降价
+  produces?: Record<string, number>;       // 每秒产出速率
+  consumes?: Record<string, number>;       // 每秒消耗速率
+  garrisonStrength?: number;               // 当前空间站驻防力量
+  maxGarrison?: number;                    // 最大驻防上限
+  supplyRatio?: number;                    // 物资补给率（0~1）
+  productionBuffer?: Record<string, number>; // 连续生产/消耗小数缓冲
+  hirePool?: HireCandidate[];              // 酒馆可雇佣僚机候选池
+  hirePoolRefreshAtSec?: number;           // 酒馆池下次刷新时间戳
 }
 
 export interface PlayerState {
@@ -33,6 +41,8 @@ export interface PlayerState {
   cargo: Record<string, number>;           // 贸易商品
   moduleWarehouse: Record<string, number>; // 捡到或买到的待拼装模块
   reputation: Record<string, number>;      // 各派系好感（-100 到 100）
+  wingmen?: WingmanState[];                // 已雇佣僚机编队
+  wingmanOrder?: WingmanOrder;             // 当前僚机战术指令
 }
 
 export interface ModuleStats {
@@ -75,6 +85,10 @@ export interface StationConfig {
   y: number;
   targetInventory: Record<string, number>;
   initialInventory: Record<string, number>;
+  produces?: Record<string, number>;
+  consumes?: Record<string, number>;
+  maxGarrison?: number;
+  initialGarrison?: number;
 }
 
 export interface FactionDefinition {
@@ -96,7 +110,7 @@ export interface BlueprintCell {
 export interface BlueprintDefinition {
   id: string;
   name: string;
-  role: 'player' | 'pirate';
+  role: 'player' | 'pirate' | 'convoy' | 'patrol' | 'wingman';
   tier: number;
   cells: BlueprintCell[];
 }
@@ -185,12 +199,155 @@ export interface WorldNewsEvent {
   direction: 'surge' | 'drop';
 }
 
+export type CombatFaction = 'player' | 'pirate' | 'convoy' | 'wingman';
+
+export type WingmanPersonality = 'aggressive' | 'defensive' | 'scavenger';
+
+export type WingmanOrder = 'escort' | 'focus' | 'guard';
+
+export interface HireCandidate {
+  id: string;
+  callsign: string;
+  blueprintId: string;
+  hireCost: number;
+  upkeepCost: number;
+  personality: WingmanPersonality;
+}
+
+export interface WingmanState {
+  id: string;
+  callsign: string;
+  blueprintId: string;
+  personality: WingmanPersonality;
+  upkeepCost: number;
+  morale: number;
+  missedPayments: number;
+  shipCells: PlacedModule[];
+}
+
+export type FleetRole = 'convoy' | 'patrol' | 'invasion' | 'pirate';
+
+export type DiplomacyStanding = 'allied' | 'neutral' | 'hostile' | 'war';
+
+export interface DiplomacyRelation {
+  relation: number;
+  status: DiplomacyStanding;
+  warExhaustion: number;
+}
+
+export interface FleetShipState {
+  id: string;
+  blueprintId: string;
+  name: string;
+  role: 'lead' | 'escort';
+  cells: PlacedModule[];
+  offsetX: number;
+  offsetY: number;
+}
+
+export interface WorldFleet {
+  id: string;
+  factionId: string;
+  role: FleetRole;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  speed: number;
+  originStationId: string;
+  targetStationId: string;
+  cargo: Record<string, number>;
+  ships: FleetShipState[];
+  hydrated: boolean;
+  aggroPlayer?: boolean;
+  strength?: number;
+}
+
+export type WorldSimEvent =
+  | {
+      type: 'convoy_dispatched' | 'convoy_arrived';
+      fleetId: string;
+      factionId: string;
+      originStationId: string;
+      targetStationId: string;
+      cargo: Record<string, number>;
+    }
+  | {
+      type: 'war_declared' | 'truce_signed';
+      factionA: string;
+      factionB: string;
+      headline: string;
+    }
+  | {
+      type: 'invasion_dispatched';
+      fleetId: string;
+      factionId: string;
+      originStationId: string;
+      targetStationId: string;
+      headline: string;
+    }
+  | {
+      type: 'station_captured';
+      stationId: string;
+      stationName: string;
+      oldFactionId: string;
+      newFactionId: string;
+      headline: string;
+    };
+
+export interface WorldSimState {
+  simTimeSec: number;
+  nextFleetSeq: number;
+  dispatchCooldownSec: number;
+  invasionCooldownSec?: number;
+  fleets: WorldFleet[];
+  diplomacy: Record<string, Record<string, DiplomacyStanding>>;
+  diplomacyMatrix?: Record<string, Record<string, DiplomacyRelation>>;
+}
+
+export interface StarMapFleetDot {
+  id: string;
+  factionId: string;
+  role: FleetRole;
+  x: number;
+  y: number;
+  originStationId: string;
+  targetStationId: string;
+}
+
+export interface PriceHotspot {
+  stationId: string;
+  stationName: string;
+  commodityId: string;
+  commodityName: string;
+  unitPrice: number;
+  multiplier: number;
+  direction: 'surge' | 'drop';
+}
+
+export interface StarMapSnapshot {
+  stations: StationState[];
+  fleets: StarMapFleetDot[];
+  diplomacyMatrix: Record<string, Record<string, DiplomacyRelation>>;
+  playerReputation: Record<string, number>;
+  playerX: number;
+  playerY: number;
+  hotspots: PriceHotspot[];
+}
+
+export interface WorldState {
+  stations: StationState[];
+  sim: WorldSimState;
+  events?: WorldSimEvent[];
+}
+
 export interface SavedGameData {
   version: 1;
   savedAt: number;
   playerState: PlayerState;
   shipPosition: { x: number; y: number };
   stations: StationState[];
+  worldSim?: WorldSimState;
 }
 
 export interface HudTelemetryPayload {
@@ -201,6 +358,9 @@ export interface HudTelemetryPayload {
   coreMaxHp: number;
   warehouseCount: number;
   activePirates: number;
+  activeConvoys?: number;
+  wingmanCount?: number;
+  wingmanOrder?: WingmanOrder;
   shipX: number;
   shipY: number;
   speed: number;
@@ -235,6 +395,9 @@ export interface GameEventMap {
   'hud:update': HudTelemetryPayload;
   'ui:toast': ToastPayload;
   'world:news': WorldNewsEvent;
+  'starmap:update': StarMapSnapshot;
+  'starmap:toggle': undefined;
+  'wingman:order': { order: WingmanOrder };
   'player:destroyed': PlayerDestroyedPayload;
   'game:restart': undefined;
   'game:reset-save': undefined;

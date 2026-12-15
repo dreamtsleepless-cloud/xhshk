@@ -1,0 +1,215 @@
+.starmap-backdrop {
+  position: fixed;
+  inset: 0;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(2, 6, 23, 0.78);
+  backdrop-filter: blur(8px);
+  pointer-events: auto;
+  z-index: 45;
+}
+
+.starmap-backdrop.is-open {
+  display: flex;
+}
+
+.starmap-dialog {
+  width: min(1000px, 96vw);
+  max-height: 90vh;
+  display: flex;
+  flex-direction: column;
+  border-radius: 14px;
+  background: #0b1222;
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  box-shadow: 0 24px 64px rgba(2, 6, 23, 0.88);
+  overflow: hidden;
+  color: #e2e8f0;
+}
+
+.starmap-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 18px;
+  background: rgba(15, 23, 42, 0.96);
+  border-bottom: 1px solid rgba(148, 163, 184, 0.2);
+}
+
+.starmap-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  color: #f8fafc;
+}
+
+.starmap-legend {
+  display: flex;
+  gap: 12px;
+  font-size: 11px;
+  color: #94a3b8;
+}
+
+.starmap-close-btn {
+  padding: 6px 12px;
+  border-radius: 7px;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  background: rgba(30, 41, 59, 0.85);
+  color: #f1f5f9;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.starmap-body {
+  display: grid;
+  grid-template-columns: 1.35fr 1fr;
+  gap: 14px;
+  padding: 14px 16px;
+  overflow: auto;
+}
+
+.starmap-canvas-wrap {
+  border-radius: 10px;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  background: #050814;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.starmap-canvas {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+
+.starmap-side {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.starmap-panel {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.82);
+  border: 1px solid rgba(148, 163, 184, 0.2);
+}
+
+.starmap-panel h3 {
+  margin: 0 0 8px;
+  font-size: 13px;
+  color: #38bdf8;
+}
+
+.dip-row,
+.hotspot-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 0;
+  border-top: 1px solid rgba(148, 163, 184, 0.12);
+  font-size: 12px;
+}
+
+.dip-row:first-of-type,
+.hotspot-row:first-of-type {
+  border-top: none;
+  padding-top: 0;
+}
+
+.dip-top,
+.hotspot-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.dip-badge {
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.dip-badge.is-war { background: rgba(239, 68, 68, 0.22); color: #fca5a5; }
+.dip-badge.is-hostile { background: rgba(249, 115, 22, 0.22); color: #fdba74; }
+.dip-badge.is-neutral { background: rgba(148, 163, 184, 0.2); color: #cbd5e1; }
+.dip-badge.is-allied { background: rgba(34, 197, 94, 0.2); color: #86efac; }
+
+.exh-track {
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.2);
+  overflow: hidden;
+}
+
+.exh-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #f59e0b, #ef4444);
+}
+
+.rep-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 6px;
+  font-size: 11px;
+  color: #cbd5e1;
+}
+
+.hud-map-btn {
+  padding: 2px 7px;
+  border-radius: 5px;
+  border: 1px solid rgba(56, 189, 248, 0.4);
+  background: rgba(15, 23, 42, 0.85);
+  color: #7dd3fc;
+  font-size: 11px;
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.wingman-bar {
+  position: fixed;
+  left: 50%;
+  bottom: 42px;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.82);
+  border: 1px solid rgba(56, 189, 248, 0.3);
+  backdrop-filter: blur(6px);
+  pointer-events: auto;
+  z-index: 15;
+}
+
+.wingman-count {
+  font-size: 11px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: #67e8f9;
+  padding: 0 6px 0 2px;
+}
+
+.wingman-btn {
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  background: rgba(30, 41, 59, 0.75);
+  color: #cbd5e1;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.wingman-btn.is-active {
+  border-color: #22d3ee;
+  background: rgba(34, 211, 238, 0.2);
+  color: #ecfeff;
+  font-weight: 600;
+}

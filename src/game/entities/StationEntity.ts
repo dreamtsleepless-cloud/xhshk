@@ -7,6 +7,7 @@ export interface StationVisual {
   color: string;
   outerRing: Phaser.GameObjects.Container;
   innerRing: Phaser.GameObjects.Container;
+  label: Phaser.GameObjects.Text;
 }
 
 function buildPolygonPoints(radius: number, sides: number): Phaser.Geom.Point[] {
@@ -94,7 +95,7 @@ export function createStationVisuals(
       .setOrigin(0.5, 0);
 
     root.add([outerRing, innerRing, coreG, label]);
-    visuals.push({ state: st, color: colorHex, outerRing, innerRing });
+    visuals.push({ state: st, color: colorHex, outerRing, innerRing, label });
     beacons.push({
       id: st.id,
       name: st.name,
@@ -106,4 +107,24 @@ export function createStationVisuals(
   });
 
   return { visuals, beacons };
+}
+
+export function syncStationVisualOwnership(
+  visual: StationVisual,
+  beacon: StationBeacon | undefined,
+  nextState: StationState,
+): void {
+  const changed = visual.state.factionId !== nextState.factionId;
+  visual.state = nextState;
+  if (!changed) return;
+
+  const faction = getFactions().find((f) => f.id === nextState.factionId);
+  const colorHex = faction?.color ?? '#38bdf8';
+  visual.color = colorHex;
+  visual.label.setText(`${nextState.name}\n[${faction?.name ?? nextState.factionId}]`);
+  visual.label.setColor(colorHex);
+  if (beacon) {
+    beacon.factionId = nextState.factionId;
+    beacon.color = colorHex;
+  }
 }

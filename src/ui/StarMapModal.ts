@@ -1,0 +1,243 @@
+import { getFactions } from '../core/economy';
+import { eventBus } from '../core/eventBus';
+import type { DiplomacyStanding, StarMapSnapshot } from '../core/types';
+
+const STATUS_LABEL: Record<DiplomacyStanding, string> = {
+  allied: '结盟',
+  neutral: '中立',
+  hostile: '敌对',
+  war: '交战',
+};
+
+export class StarMapModal {
+  private readonly root: HTMLDivElement;
+  private readonly canvas: HTMLCanvasElement;
+  private readonly diplomacyEl: HTMLDivElement;
+  private readonly hotspotsEl: HTMLDivElement;
+  private readonly unsubscribers: Array<() => void> = [];
+  private latestSnapshot: StarMapSnapshot | null = null;
+  private isOpen = false;
+
+  constructor(mountEl: HTMLElement) {
+    this.root = document.createElement('div');
+    this.root.className = 'starmap-backdrop';
+    this.root.innerHTML = `
+      <div class="starmap-dialog" role="dialog" aria-modal="true" aria-label="战略星图面板">
+        <header class="starmap-header">
+          <h2 class="starmap-title">战略星图与派系外交</h2>
+          <div class="starmap-legend">
+            <span>◆ 商队航线</span>
+            <span style="color:#f87171">▲ 远征军 / 交战</span>
+            <span style="color:#38bdf8">● 玩家舰船</span>
+          </div>
+          <button type="button" class="starmap-close-btn" data-action="close">关闭 (M)</button>
+        </header>
+        <div class="starmap-body">
+          <div class="starmap-canvas-wrap">
+            <canvas class="starmap-canvas" width="560" height="440"></canvas>
+          </div>
+          <aside class="starmap-side">
+            <section class="starmap-panel">
+              <h3>派系外交矩阵</h3>
+              <div data-field="diplomacy">暂无外交数据</div>
+            </section>
+            <section class="starmap-panel">
+              <h3>星域物价热点</h3>
+              <div data-field="hotspots">暂无异常波动</div>
+            </section>
+          </aside>
+        </div>
+      </div>
+    `;
+    mountEl.appendChild(this.root);
+
+    this.canvas = this.root.querySelector('canvas')!;
+    this.diplomacyEl = this.root.querySelector('[data-field="diplomacy"]')!;
+    this.hotspotsEl = this.root.querySelector('[data-field="hotspots"]')!;
+
+    this.root.querySelector('[data-action="close"]')?.addEventListener('click', () => this.toggle(false));
+    window.addEventListener('keydown', this.handleKeyDown);
+    this.unsubscribers.push(
+      eventBus.on('starmap:update', (snap) => {
+        this.latestSnapshot = snap;
+        if (this.isOpen) this.render();
+      }),
+      eventBus.on('starmap:toggle', () => this.toggle()),
+      eventBus.on('dock:open', () => this.toggle(false)),
+      eventBus.on('game:restart', () => this.toggle(false)),
+      eventBus.on('game:reset-save', () => this.toggle(false)),
+    );
+  }
+
+  private readonly handleKeyDown = (e: KeyboardEvent): void => {
+    if (e.key === 'm' || e.key === 'M') {
+      if (document.querySelector('.dock-backdrop.is-open')) return;
+      e.preventDefault();
+      this.toggle();
+    } else if (e.key === 'Escape' && this.isOpen) {
+      this.toggle(false);
+    }
+  };
+
+  toggle(force?: boolean): void {
+    this.isOpen = force !== undefined ? force : !this.isOpen;
+    this.root.classList.toggle('is-open', this.isOpen);
+    if (this.isOpen && this.latestSnapshot) this.render();
+  }
+
+  private render(): void {
+    if (!this.latestSnapshot) return;
+    this.renderCanvas(this.latestSnapshot);
+    this.renderSidePanels(this.latestSnapshot);
+  }
+
+  private renderCanvas(snap: StarMapSnapshot): void {
+    const ctx = this.canvas.getContext('2d');
+    if (!ctx) return;
+    const w = this.canvas.width;
+    const h = this.canvas.height;
+    ctx.clearRect(0, 0, w, h);
+    ctx.fillStyle = '#050814';
+    ctx.fillRect(0, 0, w, h);
+
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.1)';
+    ctx.lineWidth = 1;
+    for (let x = 40; x < w; x += 60) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke(); }
+    for (let y = 40; y < h; y += 60) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke(); }
+
+    const xs = [...snap.stations.map((s) => s.x), snap.playerX];
+    const ys = [...snap.stations.map((s) => s.y), snap.playerY];
+    const minX = Math.min(-1800, ...xs) - 300;
+    const maxX = Math.max(1800, ...xs) + 300;
+    const minY = Math.min(-1400, ...ys) - 300;
+    const maxY = Math.max(1600, ...ys) + 300;
+    const scale = Math.min((w - 80) / Math.max(1, maxX - minX), (h - 80) / Math.max(1, maxY - minY));
+    const toPx = (wx: number, wy: number) => ({
+      x: w * 0.5 + (wx - (minX + maxX) * 0.5) * scale,
+      y: h * 0.5 + (wy - (minY + maxY) * 0.5) * scale,
+    });
+
+    const factions = new Map(getFactions().map((f) => [f.id, f]));
+    const stationMap = new Map(snap.stations.map((s) => [s.id, s]));
+
+    // 交战派系空间站红线
+    ctx.save();
+    ctx.setLineDash([6, 5]);
+    for (let i = 0; i < snap.stations.length; i++) {
+      for (let j = i + 1; j < snap.stations.length; j++) {
+        const a = snap.stations[i];
+        const b = snap.stations[j];
+        if (snap.diplomacyMatrix[a.factionId]?.[b.factionId]?.status === 'war') {
+          const pa = toPx(a.x, a.y);
+          const pb = toPx(b.x, b.y);
+          ctx.strokeStyle = 'rgba(239, 68, 68, 0.72)';
+          ctx.lineWidth = 2;
+          ctx.beginPath(); ctx.moveTo(pa.x, pa.y); ctx.lineTo(pb.x, pb.y); ctx.stroke();
+        }
+      }
+    }
+    ctx.restore();
+
+    // 商队与远征军航线
+    for (const fleet of snap.fleets) {
+      const target = stationMap.get(fleet.targetStationId);
+      const pf = toPx(fleet.x, fleet.y);
+      if (target) {
+        const pt = toPx(target.x, target.y);
+        ctx.save();
+        ctx.setLineDash([4, 4]);
+        ctx.strokeStyle = fleet.role === 'invasion' ? 'rgba(248, 113, 113, 0.78)' : 'rgba(251, 191, 36, 0.55)';
+        ctx.lineWidth = fleet.role === 'invasion' ? 1.8 : 1.3;
+        ctx.beginPath(); ctx.moveTo(pf.x, pf.y); ctx.lineTo(pt.x, pt.y); ctx.stroke();
+        ctx.restore();
+      }
+      ctx.fillStyle = fleet.role === 'invasion' ? '#ef4444' : '#fbbf24';
+      ctx.beginPath();
+      if (fleet.role === 'invasion') {
+        ctx.moveTo(pf.x, pf.y - 6); ctx.lineTo(pf.x + 5, pf.y + 4); ctx.lineTo(pf.x - 5, pf.y + 4);
+      } else {
+        ctx.moveTo(pf.x, pf.y - 5); ctx.lineTo(pf.x + 5, pf.y); ctx.lineTo(pf.x, pf.y + 5); ctx.lineTo(pf.x - 5, pf.y);
+      }
+      ctx.closePath(); ctx.fill();
+    }
+
+    // 空间站节点（含驻防/补给微条）
+    for (const st of snap.stations) {
+      const p = toPx(st.x, st.y);
+      const fac = factions.get(st.factionId);
+      const color = fac?.color ?? '#38bdf8';
+      ctx.fillStyle = '#0f172a';
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 2.5;
+      ctx.beginPath(); ctx.arc(p.x, p.y, 11, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = color;
+      ctx.beginPath(); ctx.arc(p.x, p.y, 4, 0, Math.PI * 2); ctx.fill();
+
+      const garPct = Math.max(0, Math.min(1, (st.garrisonStrength ?? 100) / Math.max(1, st.maxGarrison ?? 100)));
+      const supPct = Math.max(0, Math.min(1, st.supplyRatio ?? 1));
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.9)';
+      ctx.fillRect(p.x - 16, p.y + 14, 32, 6);
+      ctx.fillStyle = '#38bdf8';
+      ctx.fillRect(p.x - 16, p.y + 14, 32 * garPct, 2.5);
+      ctx.fillStyle = supPct < 0.45 ? '#ef4444' : '#22c55e';
+      ctx.fillRect(p.x - 16, p.y + 17.5, 32 * supPct, 2.5);
+
+      ctx.fillStyle = '#f8fafc';
+      ctx.font = '11px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(`${st.name} [${fac?.name ?? st.factionId}]`, p.x, p.y - 16);
+    }
+
+    // 玩家标记
+    const pp = toPx(snap.playerX, snap.playerY);
+    ctx.fillStyle = '#38bdf8';
+    ctx.strokeStyle = '#f8fafc';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.arc(pp.x, pp.y, 5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+  }
+
+  private renderSidePanels(snap: StarMapSnapshot): void {
+    const factions = getFactions();
+    const dipRows: string[] = [];
+    for (let i = 0; i < factions.length; i++) {
+      for (let j = i + 1; j < factions.length; j++) {
+        const a = factions[i];
+        const b = factions[j];
+        const rel = snap.diplomacyMatrix[a.id]?.[b.id] ?? { relation: 0, status: 'neutral', warExhaustion: 0 };
+        dipRows.push(`
+          <div class="dip-row">
+            <div class="dip-top">
+              <span>${a.name} ↔ ${b.name}</span>
+              <span class="dip-badge is-${rel.status}">${STATUS_LABEL[rel.status]} (${Math.round(rel.relation)})</span>
+            </div>
+            ${rel.status === 'war' ? `<div class="exh-track"><div class="exh-fill" style="width:${Math.min(100, Math.round(rel.warExhaustion))}%"></div></div>` : ''}
+          </div>
+        `);
+      }
+    }
+    const repChips = factions.map((f) => `<span>${f.name}: ${Math.round(snap.playerReputation[f.id] ?? 0)}</span>`).join('');
+    this.diplomacyEl.innerHTML = `${dipRows.join('')}<div class="rep-strip">${repChips}</div>`;
+
+    this.hotspotsEl.innerHTML =
+      snap.hotspots.length === 0
+        ? '<div>各站物价暂处于平稳区间</div>'
+        : snap.hotspots
+            .map(
+              (h) => `
+          <div class="hotspot-row">
+            <div class="hotspot-top">
+              <span>${h.stationName} · ${h.commodityName}</span>
+              <strong style="color:${h.direction === 'surge' ? '#f87171' : '#4ade80'}">${h.unitPrice} CR (${h.multiplier.toFixed(2)}x)</strong>
+            </div>
+          </div>`,
+            )
+            .join('');
+  }
+
+  destroy(): void {
+    window.removeEventListener('keydown', this.handleKeyDown);
+    for (const unsub of this.unsubscribers) unsub();
+    this.unsubscribers.length = 0;
+    this.root.remove();
+  }
+}

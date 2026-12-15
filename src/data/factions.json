@@ -11,6 +11,16 @@
       "name": "铁锈采矿站",
       "x": -1400,
       "y": -900,
+      "maxGarrison": 100,
+      "initialGarrison": 80,
+      "produces": {
+        "scrap_metal": 0.45,
+        "fuel_cell": 0.28
+      },
+      "consumes": {
+        "medkit": 0.16,
+        "pulse_chip": 0.12
+      },
       "targetInventory": {
         "scrap_metal": 80,
         "fuel_cell": 50,
@@ -39,6 +49,17 @@
       "name": "天秤商贸港",
       "x": 1500,
       "y": -600,
+      "maxGarrison": 120,
+      "initialGarrison": 100,
+      "produces": {
+        "medkit": 0.3,
+        "pulse_chip": 0.24
+      },
+      "consumes": {
+        "scrap_metal": 0.34,
+        "fuel_cell": 0.24,
+        "contraband_powder": 0.08
+      },
       "targetInventory": {
         "scrap_metal": 60,
         "fuel_cell": 50,
@@ -67,6 +88,15 @@
       "name": "赤星武装堡垒",
       "x": 200,
       "y": 1400,
+      "maxGarrison": 140,
+      "initialGarrison": 120,
+      "produces": {
+        "contraband_powder": 0.22
+      },
+      "consumes": {
+        "fuel_cell": 0.24,
+        "medkit": 0.18
+      },
       "targetInventory": {
         "scrap_metal": 40,
         "fuel_cell": 45,

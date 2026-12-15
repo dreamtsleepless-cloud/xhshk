@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import { getModuleDef, getPowerEfficiency, shipGridToWorld, worldToShipGrid } from '../../core/shipGrid';
-import { TILE_SIZE } from '../../core/types';
+import { TILE_SIZE, type CombatFaction } from '../../core/types';
 import { ASSET_KEYS } from '../ProceduralAssets';
 import { ProjectilePool } from '../entities/Projectile';
 import type { ShipEntity } from '../entities/ShipEntity';
@@ -9,6 +9,9 @@ export interface CombatCallbacks {
   onDetachedModule: (x: number, y: number, moduleId: string, vx: number, vy: number) => void;
   onPirateDestroyed: (pirate: ShipEntity) => void;
   onPlayerDestroyed: () => void;
+  onShipDamaged?: (target: ShipEntity, attackerFaction: CombatFaction) => void;
+  onConvoyShipDestroyed?: (ship: ShipEntity) => void;
+  onWingmanDestroyed?: (ship: ShipEntity) => void;
 }
 
 export class CombatManager {
@@ -55,7 +58,14 @@ export class CombatManager {
     const forwardX = Math.sin(ship.rotation);
     const forwardY = -Math.cos(ship.rotation);
     const shipVel = ship.getVelocity();
-    const tint = ship.faction === 'player' ? 0x38bdf8 : 0xf87171;
+    const tint =
+      ship.faction === 'player'
+        ? 0x38bdf8
+        : ship.faction === 'wingman'
+          ? 0x22d3ee
+          : ship.faction === 'convoy'
+            ? 0xfbbf24
+            : 0xf87171;
     let firedAny = false;
 
     for (const weapon of stats.weaponCells) {
@@ -101,22 +111,40 @@ export class CombatManager {
     playerShip: ShipEntity,
     pirates: readonly ShipEntity[],
     callbacks: CombatCallbacks,
+    convoyShips: readonly ShipEntity[] = [],
+    wingmen: readonly ShipEntity[] = [],
   ): void {
     this.pool.update(dtSec, deltaMs);
 
-    for (const proj of this.pool.getActive()) {
-      if (proj.owner === 'player') {
-        for (const pirate of pirates) {
-          if (pirate.isDestroyed()) continue;
-          if (this.tryHitShip(proj.x, proj.y, proj.damage, pirate, callbacks)) {
-            proj.deactivate();
-            break;
-          }
-        }
-      } else if (!playerShip.isDestroyed()) {
-        if (this.tryHitShip(proj.x, proj.y, proj.damage, playerShip, callbacks)) {
+    const hitList = (proj: { x: number; y: number; damage: number; owner: CombatFaction; deactivate: () => void }, targets: readonly ShipEntity[]): boolean => {
+      for (const t of targets) {
+        if (t.isDestroyed()) continue;
+        if (this.tryHitShip(proj.x, proj.y, proj.damage, t, proj.owner, callbacks)) {
           proj.deactivate();
+          return true;
         }
+      }
+      return false;
+    };
+
+    for (const proj of this.pool.getActive()) {
+      if (proj.owner === 'player' || proj.owner === 'wingman') {
+        if (hitList(proj, pirates)) continue;
+        hitList(proj, convoyShips);
+      } else if (proj.owner === 'pirate') {
+        if (!playerShip.isDestroyed() && this.tryHitShip(proj.x, proj.y, proj.damage, playerShip, proj.owner, callbacks)) {
+          proj.deactivate();
+          continue;
+        }
+        if (hitList(proj, wingmen)) continue;
+        hitList(proj, convoyShips);
+      } else {
+        if (hitList(proj, pirates)) continue;
+        if (!playerShip.isDestroyed() && this.tryHitShip(proj.x, proj.y, proj.damage, playerShip, proj.owner, callbacks)) {
+          proj.deactivate();
+          continue;
+        }
+        hitList(proj, wingmen);
       }
     }
   }
@@ -126,6 +154,7 @@ export class CombatManager {
     projY: number,
     damage: number,
     target: ShipEntity,
+    attackerFaction: CombatFaction,
     callbacks: CombatCallbacks,
   ): boolean {
     const dist = Math.hypot(projX - target.x, projY - target.y);
@@ -135,6 +164,7 @@ export class CombatManager {
     const result = target.applyHit(gx, gy, damage);
     if (!result.hit) return false;
 
+    callbacks.onShipDamaged?.(target, attackerFaction);
     this.sparkEmitter.emitParticleAt(projX, projY, 6);
 
     if (result.coreDestroyed) {
@@ -182,6 +212,10 @@ export class CombatManager {
     if (result.coreDestroyed) {
       if (target.faction === 'pirate') {
         callbacks.onPirateDestroyed(target);
+      } else if (target.faction === 'convoy') {
+        callbacks.onConvoyShipDestroyed?.(target);
+      } else if (target.faction === 'wingman') {
+        callbacks.onWingmanDestroyed?.(target);
       } else {
         callbacks.onPlayerDestroyed();
       }

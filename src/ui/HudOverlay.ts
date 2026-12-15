@@ -36,6 +36,7 @@ export class HudOverlay {
   private readonly crashSummaryEl: HTMLParagraphElement;
   private readonly restartBtn: HTMLButtonElement;
   private readonly resetSaveBtn: HTMLButtonElement;
+  private readonly mapBtn: HTMLButtonElement;
   private readonly indicators = new Map<string, StationIndicatorRefs>();
   private readonly unsubscribers: Array<() => void> = [];
   private newsTimer?: number;
@@ -49,6 +50,7 @@ export class HudOverlay {
           <span class="hud-title">星海拾荒客</span>
           <div class="hud-header-actions">
             <span class="hud-badge">MK-I</span>
+            <button type="button" class="hud-map-btn" data-action="toggleMap">星图(M)</button>
             <button type="button" class="hud-reset-btn" data-action="resetSave">重置存档</button>
           </div>
         </div>
@@ -86,7 +88,7 @@ export class HudOverlay {
       <div class="toast-stack" data-layer="toasts"></div>
       <div class="dock-prompt" data-layer="dockPrompt"></div>
       <div class="hud-controls">
-        W/S 推进/倒车 · 鼠标 瞄准 · 左键 开火 · E 强化磁吸 · F 停靠空间站 · Space 刹车 · 滚轮 缩放
+        W/S 推进/倒车 · 鼠标 瞄准 · 左键 开火 · E 强化磁吸 · F 停靠空间站 · M 战略星图 · Space 刹车 · 滚轮 缩放
       </div>
       <div class="station-indicators" data-layer="indicators"></div>
       <div class="crash-modal" data-layer="crashModal" role="dialog" aria-modal="true">
@@ -118,9 +120,11 @@ export class HudOverlay {
     this.crashSummaryEl = this.root.querySelector('[data-field="crashSummary"]')!;
     this.restartBtn = this.root.querySelector('[data-action="restart"]')!;
     this.resetSaveBtn = this.root.querySelector('[data-action="resetSave"]')!;
+    this.mapBtn = this.root.querySelector('[data-action="toggleMap"]')!;
 
     this.restartBtn.addEventListener('click', this.handleRestart);
     this.resetSaveBtn.addEventListener('click', this.handleResetSave);
+    this.mapBtn.addEventListener('click', this.handleToggleMap);
 
     this.unsubscribers.push(
       eventBus.on('hud:update', (payload) => this.render(payload)),
@@ -129,6 +133,10 @@ export class HudOverlay {
       eventBus.on('player:destroyed', (summary) => this.showCrashModal(summary)),
     );
   }
+
+  private readonly handleToggleMap = (): void => {
+    eventBus.emit('starmap:toggle', undefined);
+  };
 
   private readonly handleRestart = (): void => {
     this.crashOverlay.classList.remove('is-visible');
@@ -168,7 +176,7 @@ export class HudOverlay {
 
     this.warehouseEl.textContent = String(data.warehouseCount);
     this.piratesEl.textContent = String(data.activePirates);
-    this.speedZoomEl.textContent = `航速 ${Math.round(data.speed)} · ${data.zoom.toFixed(2)}x`;
+    this.speedZoomEl.textContent = `航速 ${Math.round(data.speed)} · ${data.zoom.toFixed(2)}x · 商队 ${data.activeConvoys ?? 0}`;
 
     this.renderDockPrompt(data.dockHint);
     this.renderStationIndicators(data);
@@ -281,6 +289,7 @@ export class HudOverlay {
     if (this.newsTimer) window.clearTimeout(this.newsTimer);
     this.restartBtn.removeEventListener('click', this.handleRestart);
     this.resetSaveBtn.removeEventListener('click', this.handleResetSave);
+    this.mapBtn.removeEventListener('click', this.handleToggleMap);
     for (const unsub of this.unsubscribers) unsub();
     this.unsubscribers.length = 0;
     this.root.remove();

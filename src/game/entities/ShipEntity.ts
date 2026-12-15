@@ -7,7 +7,7 @@ import {
   getModuleDef,
   getPowerEfficiency,
 } from '../../core/shipGrid';
-import { TILE_SIZE, type DamageCellResult, type PlacedModule, type ShipStats } from '../../core/types';
+import { TILE_SIZE, type CombatFaction, type DamageCellResult, type PlacedModule, type ShipStats } from '../../core/types';
 import { ASSET_KEYS, getModuleTextureKey } from '../ProceduralAssets';
 
 export interface ShipControlInput {
@@ -22,8 +22,11 @@ export interface ShipControlInput {
 }
 
 export interface ShipEntityOptions {
-  faction?: 'player' | 'pirate';
+  faction?: CombatFaction;
+  factionId?: string;
   label?: string;
+  labelColor?: string;
+  exhaustTint?: number[];
 }
 
 const MAX_SPEED = 480;
@@ -32,7 +35,8 @@ let nextShipSeq = 1;
 
 export class ShipEntity extends Phaser.GameObjects.Container {
   readonly shipId: string;
-  readonly faction: 'player' | 'pirate';
+  readonly faction: CombatFaction;
+  readonly factionId: string;
   private cells: PlacedModule[] = [];
   private stats: ShipStats = { totalMass: 0, totalThrust: 0, powerBalance: 0, cargoCapacity: 0, weaponCells: [] };
   private boundingRadius = TILE_SIZE * 0.75;
@@ -54,6 +58,7 @@ export class ShipEntity extends Phaser.GameObjects.Container {
   ) {
     super(scene, x, y);
     this.faction = options.faction ?? 'player';
+    this.factionId = options.factionId ?? this.faction;
     this.shipId = `${this.faction}_${nextShipSeq++}`;
 
     scene.add.existing(this);
@@ -63,15 +68,21 @@ export class ShipEntity extends Phaser.GameObjects.Container {
     this.bodyRef.setAllowGravity(false);
     this.setDepth(this.faction === 'player' ? 20 : 19);
 
+    const defaultExhaustTint =
+      this.faction === 'player'
+        ? [0xfff7ed, 0xfdba74, 0xf97316, 0xef4444]
+        : this.faction === 'wingman'
+          ? [0xe0f2fe, 0x7dd3fc, 0x38bdf8, 0x0284c7]
+          : this.faction === 'convoy'
+            ? [0xfef9c3, 0xfde047, 0xf59e0b, 0xb45309]
+            : [0xfef2f2, 0xfca5a5, 0xef4444, 0x991b1b];
+
     this.exhaustEmitter = scene.add.particles(0, 0, ASSET_KEYS.particleGlow, {
       lifespan: { min: 150, max: 280 },
       speed: { min: 30, max: 85 },
       scale: { start: 0.65, end: 0.05 },
       alpha: { start: 0.9, end: 0 },
-      tint:
-        this.faction === 'player'
-          ? [0xfff7ed, 0xfdba74, 0xf97316, 0xef4444]
-          : [0xfef2f2, 0xfca5a5, 0xef4444, 0x991b1b],
+      tint: options.exhaustTint ?? defaultExhaustTint,
       blendMode: Phaser.BlendModes.ADD,
       emitting: false,
     });
@@ -82,7 +93,7 @@ export class ShipEntity extends Phaser.GameObjects.Container {
         .text(x, y - 42, options.label, {
           fontFamily: 'system-ui, -apple-system, sans-serif',
           fontSize: '11px',
-          color: '#fca5a5',
+          color: options.labelColor ?? (this.faction === 'wingman' ? '#67e8f9' : this.faction === 'convoy' ? '#fde68a' : '#fca5a5'),
           stroke: '#020617',
           strokeThickness: 3,
           resolution: 2,
@@ -276,6 +287,9 @@ export class ShipEntity extends Phaser.GameObjects.Container {
   isDestroyed(): boolean { return this.destroyedFlag; }
   getSpeed(): number { return this.bodyRef.velocity.length(); }
   stopVelocity(): void { this.bodyRef.velocity.set(0, 0); }
+  applyImpulse(dvx: number, dvy: number): void {
+    if (!this.destroyedFlag) { this.bodyRef.velocity.x += dvx; this.bodyRef.velocity.y += dvy; }
+  }
 
   override destroy(fromScene?: boolean): void {
     this.hitFlashTimer?.remove(false);

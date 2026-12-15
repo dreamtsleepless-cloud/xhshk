@@ -68,6 +68,48 @@ export class SalvageManager {
     }
   }
 
+  spawnCargoLoot(
+    x: number,
+    y: number,
+    cargo: Readonly<Record<string, number>>,
+    creditsBonus = 0,
+  ): void {
+    if (creditsBonus > 0) {
+      const angle = Math.random() * Math.PI * 2;
+      this.spawnItem(
+        x,
+        y,
+        { kind: 'credits', itemId: 'credits', quantity: Math.round(creditsBonus) },
+        Math.cos(angle) * 45,
+        Math.sin(angle) * 45,
+      );
+    }
+
+    const crates: Array<{ itemId: string; quantity: number; color?: string }> = [];
+    for (const [commodityId, rawQty] of Object.entries(cargo)) {
+      let remaining = Math.floor(rawQty);
+      if (remaining <= 0) continue;
+      const def = getCommodityDef(commodityId);
+      while (remaining > 0 && crates.length < 16) {
+        const chunk = crates.length >= 12 ? remaining : Math.min(2, remaining);
+        crates.push({ itemId: commodityId, quantity: chunk, color: def?.color });
+        remaining -= chunk;
+      }
+    }
+
+    crates.forEach((crate, idx) => {
+      const dir = (idx / Math.max(1, crates.length)) * Math.PI * 2 + (Math.random() - 0.5) * 0.35;
+      const speed = 50 + Math.random() * 65;
+      this.spawnItem(
+        x,
+        y,
+        { kind: 'commodity', itemId: crate.itemId, quantity: crate.quantity, color: crate.color },
+        Math.cos(dir) * speed,
+        Math.sin(dir) * speed,
+      );
+    });
+  }
+
   private spawnItem(x: number, y: number, payload: SalvagePayload, vx: number, vy: number): void {
     if (this.items.length >= MAX_SALVAGE_ITEMS) {
       const oldest = this.items.shift();
