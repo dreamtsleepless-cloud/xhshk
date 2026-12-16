@@ -3,7 +3,7 @@ import { applyPlayerDiplomacyImpact, computePriceHotspots, normalizeDiplomacyMat
 import { getFactions } from '../core/economy';
 import { eventBus } from '../core/eventBus';
 import { BOSS_ZONE } from '../core/missions';
-import type { CombatFaction, DiplomacyStanding, FleetShipState, PlayerState, StationState, WorldFleet, WorldSimEvent, WorldSimState, WorldState } from '../core/types';
+import type { CombatFaction, DiplomacyStanding, FleetShipState, PlayerBaseState, PlayerState, PoiState, StationState, WorldFleet, WorldSimEvent, WorldSimState, WorldState } from '../core/types';
 import { createInitialWorldState, normalizeStationEconomy, removeFleetFromWorld, tickWorld } from '../core/worldSim';
 import { ShipEntity } from './entities/ShipEntity';
 import type { CombatManager } from './managers/CombatManager';
@@ -49,6 +49,7 @@ export class FleetDirector {
     _salvage: SalvageManager,
     onStationsUpdated: (stations: readonly StationState[]) => void,
     playerState: PlayerState,
+    extraStarMap?: { pois?: PoiState[]; playerBase?: PlayerBaseState },
   ): void {
     this.syncHydratedShipsToWorld();
     this.macroElapsedSec += dtSec;
@@ -85,7 +86,7 @@ export class FleetDirector {
     this.starMapElapsedSec += dtSec;
     if (ticked || this.starMapElapsedSec >= STARMAP_EMIT_INTERVAL_SEC) {
       this.starMapElapsedSec = 0;
-      this.emitStarMapUpdate(playerShip, playerState);
+      this.emitStarMapUpdate(playerShip, playerState, extraStarMap);
     }
   }
 
@@ -101,7 +102,11 @@ export class FleetDirector {
     }
   }
 
-  private emitStarMapUpdate(playerShip: ShipEntity, playerState: PlayerState): void {
+  private emitStarMapUpdate(
+    playerShip: ShipEntity,
+    playerState: PlayerState,
+    extraStarMap?: { pois?: PoiState[]; playerBase?: PlayerBaseState },
+  ): void {
     const matrix = normalizeDiplomacyMatrix(this.worldState.sim.diplomacyMatrix, this.worldState.sim.diplomacy);
     eventBus.emit('starmap:update', {
       stations: this.worldState.stations,
@@ -113,6 +118,8 @@ export class FleetDirector {
         id: BOSS_ZONE.id, name: BOSS_ZONE.name, x: BOSS_ZONE.x, y: BOSS_ZONE.y,
         radius: BOSS_ZONE.radius, bossName: BOSS_ZONE.bossName, defeated: Boolean(playerState.bossDefeated),
       },
+      ...(extraStarMap?.pois ? { pois: extraStarMap.pois } : {}),
+      ...(extraStarMap?.playerBase ? { playerBase: extraStarMap.playerBase } : {}),
     });
   }
 

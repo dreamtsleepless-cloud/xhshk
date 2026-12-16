@@ -85,7 +85,14 @@ describe('worldSim', () => {
     let next = world;
     for (let i = 0; i < 20; i++) {
       next = tickWorld(next, 2);
-      expect(next.sim.fleets.filter((f) => f.role === 'convoy')).toHaveLength(0);
+      const stationMap = new Map(next.stations.map((s) => [s.id, s]));
+      const crossFactionConvoys = next.sim.fleets.filter((f) => {
+        if (f.role !== 'convoy') return false;
+        const origin = stationMap.get(f.originStationId);
+        const target = stationMap.get(f.targetStationId);
+        return origin && target && origin.factionId !== target.factionId;
+      });
+      expect(crossFactionConvoys).toHaveLength(0);
     }
   });
 });

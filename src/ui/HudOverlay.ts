@@ -20,6 +20,7 @@ const EDGE_INSET = 46;
 export class HudOverlay {
   private readonly root: HTMLDivElement;
   private readonly creditsEl: HTMLSpanElement;
+  private readonly badgeEl: HTMLSpanElement;
   private readonly coreHpEl: HTMLSpanElement;
   private readonly coreBarEl: HTMLDivElement;
   private readonly shieldRowEl: HTMLDivElement;
@@ -33,6 +34,7 @@ export class HudOverlay {
   private readonly warehouseEl: HTMLSpanElement;
   private readonly piratesEl: HTMLSpanElement;
   private readonly speedZoomEl: HTMLSpanElement;
+  private readonly airspaceEl: HTMLSpanElement;
   private readonly indicatorLayer: HTMLDivElement;
   private readonly toastStack: HTMLDivElement;
   private readonly newsBanner: HTMLDivElement;
@@ -46,11 +48,14 @@ export class HudOverlay {
   private readonly confirmBoxEl: HTMLDivElement;
   private readonly confirmNewGameBtn: HTMLButtonElement;
   private readonly cancelNewGameBtn: HTMLButtonElement;
-  private readonly resetSaveBtn: HTMLButtonElement;
+  private readonly saveMgrBtn: HTMLButtonElement;
+  private readonly ambitionsBtn: HTMLButtonElement;
   private readonly mapBtn: HTMLButtonElement;
+  private readonly capturePromptEl: HTMLButtonElement;
   private readonly indicators = new Map<string, StationIndicatorRefs>();
   private readonly unsubscribers: Array<() => void> = [];
   private newsTimer?: number;
+  private captureTargetId: string | null = null;
 
   constructor(mountEl: HTMLElement) {
     this.root = document.createElement('div');
@@ -60,9 +65,10 @@ export class HudOverlay {
         <div class="hud-header">
           <span class="hud-title">星海拾荒客</span>
           <div class="hud-header-actions">
-            <span class="hud-badge">MK-I</span>
+            <span class="hud-badge" data-field="hullBadge">T1</span>
             <button type="button" class="hud-map-btn" data-action="toggleMap">星图(M)</button>
-            <button type="button" class="hud-reset-btn" data-action="resetSave">重置存档</button>
+            <button type="button" class="hud-ambition-btn" data-action="toggleAmbitions">霸业</button>
+            <button type="button" class="hud-save-btn" data-action="openSaveMgr">存档</button>
           </div>
         </div>
         <div class="hud-grid">
@@ -98,11 +104,12 @@ export class HudOverlay {
             <span class="hud-value"><span data-field="warehouse">0</span> / <span data-field="pirates">0</span></span>
           </div>
         </div>
-        <div class="hud-footer"><span data-field="speedZoom">航速 0 · 1.00x</span></div>
+        <div class="hud-footer"><span data-field="speedZoom">航速 0 · 1.00x</span><span class="hud-airspace is-free" data-field="airspace">自由空域</span></div>
       </section>
       <div class="news-banner" data-layer="newsBanner"></div>
       <div class="toast-stack" data-layer="toasts"></div>
       <div class="dock-prompt" data-layer="dockPrompt"></div>
+      <button type="button" class="capture-prompt" data-layer="capturePrompt" style="display:none"></button>
       <div class="hud-controls">
         W/S 推进/倒车 · 鼠标 瞄准 · 左键 开火 · E 强化磁吸 · F 停靠空间站 · M 战略星图 · Space 刹车 · 滚轮 缩放
       </div>
@@ -131,6 +138,7 @@ export class HudOverlay {
     mountEl.appendChild(this.root);
 
     this.creditsEl = this.root.querySelector('[data-field="credits"]')!;
+    this.badgeEl = this.root.querySelector('[data-field="hullBadge"]')!;
     this.coreHpEl = this.root.querySelector('[data-field="coreHp"]')!;
     this.coreBarEl = this.root.querySelector('[data-field="coreBar"]')!;
     this.shieldRowEl = this.root.querySelector('[data-field="shieldRow"]')!;
@@ -144,6 +152,7 @@ export class HudOverlay {
     this.warehouseEl = this.root.querySelector('[data-field="warehouse"]')!;
     this.piratesEl = this.root.querySelector('[data-field="pirates"]')!;
     this.speedZoomEl = this.root.querySelector('[data-field="speedZoom"]')!;
+    this.airspaceEl = this.root.querySelector('[data-field="airspace"]')!;
     this.indicatorLayer = this.root.querySelector('[data-layer="indicators"]')!;
     this.toastStack = this.root.querySelector('[data-layer="toasts"]')!;
     this.newsBanner = this.root.querySelector('[data-layer="newsBanner"]')!;
@@ -157,16 +166,20 @@ export class HudOverlay {
     this.confirmBoxEl = this.root.querySelector('[data-field="confirmBox"]')!;
     this.confirmNewGameBtn = this.root.querySelector('[data-action="confirmNewGame"]')!;
     this.cancelNewGameBtn = this.root.querySelector('[data-action="cancelNewGame"]')!;
-    this.resetSaveBtn = this.root.querySelector('[data-action="resetSave"]')!;
+    this.saveMgrBtn = this.root.querySelector('[data-action="openSaveMgr"]')!;
+    this.ambitionsBtn = this.root.querySelector('[data-action="toggleAmbitions"]')!;
     this.mapBtn = this.root.querySelector('[data-action="toggleMap"]')!;
+    this.capturePromptEl = this.root.querySelector('[data-layer="capturePrompt"]')!;
 
     this.loadSaveBtn.addEventListener('click', this.handleLoadSave);
     this.newGamePromptBtn.addEventListener('click', this.handlePromptNewGame);
     this.confirmNewGameBtn.addEventListener('click', this.handleResetSave);
     this.cancelNewGameBtn.addEventListener('click', () => this.confirmBoxEl.classList.remove('is-open'));
     this.restartBtn.addEventListener('click', this.handleRestart);
-    this.resetSaveBtn.addEventListener('click', this.handleResetSave);
+    this.saveMgrBtn.addEventListener('click', this.handleOpenSaveMgr);
+    this.ambitionsBtn.addEventListener('click', this.handleToggleAmbitions);
     this.mapBtn.addEventListener('click', this.handleToggleMap);
+    this.capturePromptEl.addEventListener('click', this.handleConfirmCapture);
 
     this.unsubscribers.push(
       eventBus.on('hud:update', (payload) => this.render(payload)),
@@ -179,12 +192,36 @@ export class HudOverlay {
       }),
       eventBus.on('world:news', (news) => this.showWorldNews(news)),
       eventBus.on('player:destroyed', (summary) => this.showCrashModal(summary)),
+      eventBus.on('station:capture-prompt', (payload) => this.renderCapturePrompt(payload)),
     );
   }
 
   private readonly handleToggleMap = (): void => {
     eventBus.emit('starmap:toggle', undefined);
   };
+
+  private readonly handleToggleAmbitions = (): void => {
+    eventBus.emit('ambitions:toggle', undefined);
+  };
+
+  private readonly handleOpenSaveMgr = (): void => {
+    eventBus.emit('save-manager:open', undefined);
+  };
+
+  private readonly handleConfirmCapture = (): void => {
+    if (!this.captureTargetId) return;
+    eventBus.emit('station:capture-confirm', { stationId: this.captureTargetId });
+  };
+
+  private renderCapturePrompt(payload: { stationId: string; stationName: string } | null): void {
+    this.captureTargetId = payload?.stationId ?? null;
+    if (!payload) {
+      this.capturePromptEl.style.display = 'none';
+      return;
+    }
+    this.capturePromptEl.textContent = `⚡ 驻防已清空 · 点击占领【${payload.stationName}】归入我方派系`;
+    this.capturePromptEl.style.display = 'block';
+  }
 
   private readonly handleLoadSave = (): void => {
     this.crashOverlay.classList.remove('is-visible');
@@ -214,6 +251,7 @@ export class HudOverlay {
 
   private render(data: HudTelemetryPayload): void {
     const { stats } = data;
+    this.badgeEl.textContent = `T${data.hullTier ?? 1}`;
     this.creditsEl.textContent = `${data.credits} CR`;
 
     this.coreHpEl.textContent = `${data.coreHp} / ${data.coreMaxHp}`;
@@ -252,6 +290,10 @@ export class HudOverlay {
     this.piratesEl.textContent = String(data.activePirates);
     const droneSuffix = (data.maxDrones ?? 0) > 0 ? ` · 无人机 ${data.activeDrones ?? 0}/${data.maxDrones}` : '';
     this.speedZoomEl.textContent = `航速 ${Math.round(data.speed)} · ${data.zoom.toFixed(2)}x · 商队 ${data.activeConvoys ?? 0}${droneSuffix}`;
+    if (data.airspace) {
+      this.airspaceEl.textContent = data.airspace.stationName ? `${data.airspace.label} · ${data.airspace.stationName}` : data.airspace.label;
+      this.airspaceEl.className = `hud-airspace is-${data.airspace.kind}`;
+    }
 
     this.renderDockPrompt(data.dockHint);
     this.renderStationIndicators(data);
@@ -322,6 +364,7 @@ export class HudOverlay {
     const maxOffsetX = halfW - EDGE_INSET;
     const maxOffsetY = halfH - EDGE_INSET;
 
+    const offscreen: Array<{ station: StationBeacon; screenX: number; screenY: number; distance: number }> = [];
     for (const station of data.stations) {
       const refs = this.ensureIndicator(station);
       const screenX = halfW + (station.x - data.cameraCenterX) * data.zoom;
@@ -336,6 +379,16 @@ export class HudOverlay {
       ) {
         refs.root.style.display = 'none';
         continue;
+      }
+      offscreen.push({ station, screenX, screenY, distance });
+    }
+
+    offscreen.sort((a, b) => a.distance - b.distance);
+    offscreen.forEach(({ station, screenX, screenY, distance }, idx) => {
+      const refs = this.ensureIndicator(station);
+      if (idx >= 4) {
+        refs.root.style.display = 'none';
+        return;
       }
 
       const dx = screenX - halfW;
@@ -352,7 +405,7 @@ export class HudOverlay {
       refs.root.style.transform = `translate3d(${(halfW + cos * edgeDist).toFixed(1)}px, ${(halfH + sin * edgeDist).toFixed(1)}px, 0) translate(-50%, -50%)`;
       refs.arrow.style.transform = `rotate(${((angle * 180) / Math.PI + 90).toFixed(1)}deg)`;
       refs.label.textContent = `${station.name} · ${distance}m`;
-    }
+    });
   }
 
   private ensureIndicator(station: StationBeacon): StationIndicatorRefs {
@@ -383,8 +436,10 @@ export class HudOverlay {
     this.newGamePromptBtn.removeEventListener('click', this.handlePromptNewGame);
     this.confirmNewGameBtn.removeEventListener('click', this.handleResetSave);
     this.restartBtn.removeEventListener('click', this.handleRestart);
-    this.resetSaveBtn.removeEventListener('click', this.handleResetSave);
+    this.saveMgrBtn.removeEventListener('click', this.handleOpenSaveMgr);
+    this.ambitionsBtn.removeEventListener('click', this.handleToggleAmbitions);
     this.mapBtn.removeEventListener('click', this.handleToggleMap);
+    this.capturePromptEl.removeEventListener('click', this.handleConfirmCapture);
     for (const unsub of this.unsubscribers) unsub();
     this.unsubscribers.length = 0;
     this.root.remove();

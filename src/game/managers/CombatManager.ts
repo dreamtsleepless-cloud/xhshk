@@ -221,6 +221,17 @@ export class CombatManager {
     return true;
   }
 
+  applyTurretBeamHit(target: ShipEntity, damage: number, callbacks: CombatCallbacks): boolean {
+    if (target.isDestroyed()) return false;
+    const cells = target.getCells();
+    if (cells.length === 0) return false;
+    const outer = cells.find((c) => c.gx !== 0 || c.gy !== 0) ?? cells[0];
+    const result = target.applyHit(outer.gx, outer.gy, damage);
+    if (!result.hit) return false;
+    this.applyDamageOutcome(target.x, target.y, damage, target, 'convoy', result, callbacks);
+    return true;
+  }
+
   private applyDamageOutcome(
     hitX: number, hitY: number, damage: number, target: ShipEntity,
     attackerFaction: CombatFaction, result: DamageCellResult, callbacks: CombatCallbacks,
@@ -261,6 +272,10 @@ export class CombatManager {
       else if (target.faction === 'wingman') callbacks.onWingmanDestroyed?.(target);
       else callbacks.onPlayerDestroyed();
     }
+  }
+
+  getActiveProjectiles(): readonly Projectile[] {
+    return this.pool.getActive();
   }
 
   destroy(): void {

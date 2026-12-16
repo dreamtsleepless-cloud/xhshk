@@ -1,5 +1,8 @@
 import { getFactions } from '../core/economy';
 import { eventBus } from '../core/eventBus';
+import { PLAYER_BASE_COLOR, PLAYER_BASE_FACTION_ID } from '../core/playerBase';
+import { getPoiLabel } from '../core/poiSim';
+import { INNER_RING_RADIUS, MID_RING_RADIUS, OUTER_RING_GUIDE_RADIUS } from '../core/sectorZones';
 import type { DiplomacyStanding, StarMapSnapshot } from '../core/types';
 
 const STATUS_LABEL: Record<DiplomacyStanding, string> = {
@@ -35,11 +38,13 @@ export class StarMapModal {
           <div class="starmap-legend">
             <span>◆ 商队航线</span>
             <span style="color:#f87171">▲ 远征军 / 交战</span>
-            <span style="color:#f59e0b">✦ 悬赏目标</span>
+            <span style="color:#c084fc">？ 未知信号</span>
+            <span style="color:#14b8a6">★ 私人母港</span>
             <span style="color:#fb7185">☠ 失落星冢</span>
             <span style="color:#38bdf8">● 玩家舰船</span>
           </div>
           <div class="starmap-header-actions">
+            <button type="button" class="starmap-zoom-btn" data-action="openAmbitions">星域霸业</button>
             <button type="button" class="starmap-zoom-btn" data-action="zoomIn" title="放大">＋</button>
             <button type="button" class="starmap-zoom-btn" data-action="zoomOut" title="缩小">－</button>
             <button type="button" class="starmap-zoom-btn" data-action="resetView" title="重置视图">居中</button>
@@ -75,6 +80,10 @@ export class StarMapModal {
     this.missionsEl = this.root.querySelector('[data-field="missions"]')!;
 
     this.root.querySelector('[data-action="close"]')?.addEventListener('click', () => this.toggle(false));
+    this.root.querySelector('[data-action="openAmbitions"]')?.addEventListener('click', () => {
+      this.toggle(false);
+      eventBus.emit('ambitions:toggle', undefined);
+    });
     this.root.querySelector('[data-action="zoomIn"]')?.addEventListener('click', () => this.adjustZoom(0.25));
     this.root.querySelector('[data-action="zoomOut"]')?.addEventListener('click', () => this.adjustZoom(-0.25));
     this.root.querySelector('[data-action="resetView"]')?.addEventListener('click', () => {
@@ -92,6 +101,7 @@ export class StarMapModal {
       }),
       eventBus.on('starmap:toggle', () => this.toggle()),
       eventBus.on('dock:open', () => this.toggle(false)),
+      eventBus.on('game:load-save', () => this.toggle(false)),
       eventBus.on('game:restart', () => this.toggle(false)),
       eventBus.on('game:reset-save', () => this.toggle(false)),
     );
@@ -170,16 +180,39 @@ export class StarMapModal {
 
     const xs = [...snap.stations.map((s) => s.x), snap.playerX, ...(snap.missions?.map((m) => m.targetX) ?? []), ...(snap.bossZone ? [snap.bossZone.x] : [])];
     const ys = [...snap.stations.map((s) => s.y), snap.playerY, ...(snap.missions?.map((m) => m.targetY) ?? []), ...(snap.bossZone ? [snap.bossZone.y] : [])];
-    const minX = Math.min(-1800, ...xs) - 350;
-    const maxX = Math.max(1800, ...xs) + 350;
-    const minY = Math.min(-1400, ...ys) - 350;
-    const maxY = Math.max(1600, ...ys) + 350;
+    const minX = Math.min(-3400, ...xs) - 350;
+    const maxX = Math.max(3400, ...xs) + 350;
+    const minY = Math.min(-3100, ...ys) - 350;
+    const maxY = Math.max(3100, ...ys) + 350;
     const baseScale = Math.min((w - 80) / Math.max(1, maxX - minX), (h - 80) / Math.max(1, maxY - minY));
     const scale = baseScale * this.mapZoom;
     const toPx = (wx: number, wy: number) => ({
       x: w * 0.5 + this.panX + (wx - (minX + maxX) * 0.5) * scale,
       y: h * 0.5 + this.panY + (wy - (minY + maxY) * 0.5) * scale,
     });
+
+    // 三层风险同心圆梯度辅助标示
+    const originPx = toPx(0, 0);
+    const rings: Array<{ r: number; label: string; color: string }> = [
+      { r: INNER_RING_RADIUS, label: '内环 · 文明区', color: 'rgba(56, 189, 248, 0.22)' },
+      { r: MID_RING_RADIUS, label: '中环 · 摩擦带', color: 'rgba(251, 191, 36, 0.2)' },
+      { r: OUTER_RING_GUIDE_RADIUS, label: '外环 · 深空禁区', color: 'rgba(248, 113, 113, 0.18)' },
+    ];
+    ctx.save();
+    ctx.setLineDash([4, 6]);
+    ctx.font = '10px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    for (const ring of rings) {
+      const rPx = ring.r * scale;
+      ctx.strokeStyle = ring.color;
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      ctx.arc(originPx.x, originPx.y, rPx, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = ring.color.replace(/0\.\d+\)$/, '0.7)');
+      ctx.fillText(ring.label, originPx.x, originPx.y - rPx + 12);
+    }
+    ctx.restore();
 
     const factions = new Map(getFactions().map((f) => [f.id, f]));
     const stationMap = new Map(snap.stations.map((s) => [s.id, s]));
@@ -225,17 +258,28 @@ export class StarMapModal {
       ctx.closePath(); ctx.fill();
     }
 
-    // 空间站节点（含驻防/补给微条）
+    // 空间站节点（含规模区分与驻防/补给微条）
     for (const st of snap.stations) {
       const p = toPx(st.x, st.y);
+      const isPlayerFac = st.factionId === PLAYER_BASE_FACTION_ID;
       const fac = factions.get(st.factionId);
-      const color = fac?.color ?? '#38bdf8';
+      const color = isPlayerFac ? PLAYER_BASE_COLOR : (fac?.color ?? '#38bdf8');
+      const facLabel = isPlayerFac ? '玩家势力' : (fac?.name ?? st.factionId);
+      const role = st.stationType ?? 'capital';
+      const nodeR = role === 'capital' ? 11 : role === 'outpost' ? 9 : 8;
       ctx.fillStyle = '#0f172a';
       ctx.strokeStyle = color;
-      ctx.lineWidth = 2.5;
-      ctx.beginPath(); ctx.arc(p.x, p.y, 11, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.lineWidth = role === 'capital' ? 2.6 : 2;
+      ctx.beginPath();
+      if (role === 'outpost') {
+        ctx.moveTo(p.x, p.y - nodeR); ctx.lineTo(p.x + nodeR, p.y);
+        ctx.lineTo(p.x, p.y + nodeR); ctx.lineTo(p.x - nodeR, p.y); ctx.closePath();
+      } else {
+        ctx.arc(p.x, p.y, nodeR, 0, Math.PI * 2);
+      }
+      ctx.fill(); ctx.stroke();
       ctx.fillStyle = color;
-      ctx.beginPath(); ctx.arc(p.x, p.y, 4, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(p.x, p.y, role === 'capital' ? 4.5 : 3, 0, Math.PI * 2); ctx.fill();
 
       const garPct = Math.max(0, Math.min(1, (st.garrisonStrength ?? 100) / Math.max(1, st.maxGarrison ?? 100)));
       const supPct = Math.max(0, Math.min(1, st.supplyRatio ?? 1));
@@ -249,7 +293,38 @@ export class StarMapModal {
       ctx.fillStyle = '#f8fafc';
       ctx.font = '11px system-ui, sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText(`${st.name} [${fac?.name ?? st.factionId}]`, p.x, p.y - 16);
+      ctx.fillText(`${st.name} [${facLabel}]`, p.x, p.y - 16);
+    }
+
+    // 太空未知兴趣点（POI）
+    for (const poi of snap.pois ?? []) {
+      if (poi.cleared) continue;
+      const ppPoi = toPx(poi.x, poi.y);
+      ctx.fillStyle = poi.discovered ? '#22d3ee' : '#c084fc';
+      ctx.font = 'bold 13px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(poi.discovered ? '✦' : '？', ppPoi.x, ppPoi.y + 4);
+      ctx.font = '10px system-ui, sans-serif';
+      ctx.fillText(poi.discovered ? getPoiLabel(poi.kind) : '未知信号', ppPoi.x, ppPoi.y - 10);
+    }
+
+    // 玩家私人基地与自有商队
+    if (snap.playerBase) {
+      const b = snap.playerBase;
+      const pb = toPx(b.x, b.y);
+      ctx.fillStyle = b.claimed ? '#14b8a6' : '#64748b';
+      ctx.strokeStyle = b.claimed ? '#facc15' : '#cbd5e1';
+      ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(pb.x, pb.y, 10, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = b.claimed ? '#5eead4' : '#cbd5e1';
+      ctx.font = 'bold 11px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(b.claimed ? `★ ${b.name} Lv.${b.level}` : `${b.name} [无主]`, pb.x, pb.y - 15);
+      if (b.activeConvoy) {
+        const pc = toPx(b.activeConvoy.x, b.activeConvoy.y);
+        ctx.fillStyle = b.activeConvoy.distressActive ? '#ef4444' : '#5eead4';
+        ctx.beginPath(); ctx.arc(pc.x, pc.y, 4.5, 0, Math.PI * 2); ctx.fill();
+      }
     }
 
     // 终局禁区：失落星冢 & Boss 坐标

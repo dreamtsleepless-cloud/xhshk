@@ -5,6 +5,7 @@ import type {
   CommodityDefinition,
   FactionDefinition,
   PlayerState,
+  StationConfig,
   StationState,
   TradeQuote,
   TradeResult,
@@ -47,32 +48,96 @@ function computeInitialSupplyRatio(
   return Math.max(0, Math.min(1, sum / keys.length));
 }
 
+export function getAllStationConfigs(
+  factions: readonly FactionDefinition[] = DEFAULT_FACTIONS,
+): Array<{ factionId: string; config: StationConfig }> {
+  const capitals = factions.map((faction) => ({
+    factionId: faction.id,
+    config: { ...faction.station, stationType: faction.station.stationType ?? ('capital' as const) },
+  }));
+  const satellites: Array<{ factionId: string; config: StationConfig }> = [];
+  for (const faction of factions) {
+    for (const st of faction.stations ?? []) {
+      satellites.push({ factionId: faction.id, config: st });
+    }
+  }
+  return [...capitals, ...satellites];
+}
+
+function buildStationFromConfig(factionId: string, cfg: StationConfig): StationState {
+  const maxGarrison = cfg.maxGarrison ?? 100;
+  const garrisonStrength = cfg.initialGarrison ?? maxGarrison;
+  const produces = cfg.produces ? { ...cfg.produces } : {};
+  const consumes = cfg.consumes ? { ...cfg.consumes } : {};
+  const inventory = { ...cfg.initialInventory };
+  const targetInventory = { ...cfg.targetInventory };
+  return {
+    id: cfg.id,
+    name: cfg.name,
+    factionId,
+    x: cfg.x,
+    y: cfg.y,
+    stationType: cfg.stationType ?? 'capital',
+    ...(cfg.shopModules ? { shopModules: [...cfg.shopModules] } : {}),
+    inventory,
+    targetInventory,
+    produces,
+    consumes,
+    garrisonStrength,
+    maxGarrison,
+    supplyRatio: computeInitialSupplyRatio(inventory, targetInventory, consumes),
+    productionBuffer: {},
+  };
+}
+
 export function createInitialStations(
   factions: readonly FactionDefinition[] = DEFAULT_FACTIONS,
 ): StationState[] {
-  return factions.map((faction) => {
-    const maxGarrison = faction.station.maxGarrison ?? 100;
-    const garrisonStrength = faction.station.initialGarrison ?? maxGarrison;
-    const produces = faction.station.produces ? { ...faction.station.produces } : {};
-    const consumes = faction.station.consumes ? { ...faction.station.consumes } : {};
-    const inventory = { ...faction.station.initialInventory };
-    const targetInventory = { ...faction.station.targetInventory };
-    return {
-      id: faction.station.id,
-      name: faction.station.name,
-      factionId: faction.id,
-      x: faction.station.x,
-      y: faction.station.y,
-      inventory,
-      targetInventory,
-      produces,
-      consumes,
-      garrisonStrength,
-      maxGarrison,
-      supplyRatio: computeInitialSupplyRatio(inventory, targetInventory, consumes),
-      productionBuffer: {},
-    };
-  });
+  return getAllStationConfigs(factions).map(({ factionId, config }) => buildStationFromConfig(factionId, config));
+}
+
+export function migrateStationList(
+  savedStations?: readonly StationState[],
+  factions: readonly FactionDefinition[] = DEFAULT_FACTIONS,
+): StationState[] {
+  const canonical = getAllStationConfigs(factions);
+  if (!savedStations || savedStations.length === 0) {
+    return canonical.map(({ factionId, config }) => buildStationFromConfig(factionId, config));
+  }
+
+  const configById = new Map(canonical.map((entry) => [entry.config.id, entry]));
+  const migratedById = new Map<string, StationState>();
+  const extraStations: StationState[] = [];
+
+  for (const raw of savedStations) {
+    const match = configById.get(raw.id);
+    const base = match ? buildStationFromConfig(match.factionId, match.config) : undefined;
+    const merged: StationState = base
+      ? {
+          ...base,
+          ...cloneStationState(raw),
+          name: match!.config.name,
+          stationType: raw.stationType ?? base.stationType,
+          shopModules: raw.shopModules ?? base.shopModules,
+          produces: raw.produces ?? base.produces,
+          consumes: raw.consumes ?? base.consumes,
+          maxGarrison: raw.maxGarrison ?? base.maxGarrison,
+          garrisonStrength: raw.garrisonStrength ?? base.garrisonStrength,
+          supplyRatio:
+            raw.supplyRatio ??
+            computeInitialSupplyRatio(raw.inventory, raw.targetInventory, raw.consumes ?? base.consumes),
+          productionBuffer: raw.productionBuffer ?? base.productionBuffer,
+        }
+      : cloneStationState(raw);
+    if (match) migratedById.set(merged.id, merged);
+    else extraStations.push(merged);
+  }
+
+  const ordered: StationState[] = [];
+  for (const { factionId, config } of canonical) {
+    ordered.push(migratedById.get(config.id) ?? buildStationFromConfig(factionId, config));
+  }
+  return [...ordered, ...extraStations];
 }
 
 /**
@@ -155,6 +220,8 @@ function clonePlayerState(player: PlayerState): PlayerState {
     ...(player.activeMissions
       ? { activeMissions: player.activeMissions.map((m) => ({ ...m, reward: { ...m.reward } })) }
       : {}),
+    ...(player.tradeCharterStationIds ? { tradeCharterStationIds: [...player.tradeCharterStationIds] } : {}),
+    ...(player.achievedAmbitions ? { achievedAmbitions: [...player.achievedAmbitions] } : {}),
   };
 }
 
@@ -163,6 +230,7 @@ function cloneStationState(station: StationState): StationState {
     ...station,
     inventory: { ...station.inventory },
     targetInventory: { ...station.targetInventory },
+    ...(station.shopModules ? { shopModules: [...station.shopModules] } : {}),
     ...(station.produces ? { produces: { ...station.produces } } : {}),
     ...(station.consumes ? { consumes: { ...station.consumes } } : {}),
     ...(station.productionBuffer ? { productionBuffer: { ...station.productionBuffer } } : {}),

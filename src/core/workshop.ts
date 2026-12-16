@@ -7,9 +7,35 @@ import {
   removeModule,
   validateModulePlacement,
 } from './shipGrid';
-import type { FactionDefinition, ModuleDefinition, PlacedModule, PlayerState } from './types';
+import type {
+  DockKind,
+  FactionDefinition,
+  HullTier,
+  ModuleDefinition,
+  PlacedModule,
+  PlayerBaseState,
+  PlayerState,
+  StationState,
+} from './types';
 
 export const WORKSHOP_GRID_RADIUS = 4;
+
+export interface HullTierSpec {
+  tier: HullTier;
+  name: string;
+  gridSize: number;
+  radius: number;
+  maxWingmen: number;
+  upgradeCost: number;
+  description: string;
+}
+
+export const HULL_TIER_SPECS: Readonly<Record<HullTier, HullTierSpec>> = {
+  1: { tier: 1, name: 'T1 拾荒艇', gridSize: 5, radius: 2, maxWingmen: 1, upgradeCost: 0, description: '5×5 轻快骨架，可指挥 1 架僚机' },
+  2: { tier: 2, name: 'T2 护卫舰', gridSize: 7, radius: 3, maxWingmen: 2, upgradeCost: 1200, description: '7×7 扩容骨架，可指挥 2 架僚机' },
+  3: { tier: 3, name: 'T3 巡洋舰', gridSize: 9, radius: 4, maxWingmen: 4, upgradeCost: 3200, description: '9×9 巡洋骨架，可指挥 4 架僚机' },
+  4: { tier: 4, name: 'T4 无畏堡垒', gridSize: 13, radius: 6, maxWingmen: 6, upgradeCost: 7500, description: '13×13 巨舰骨架，可指挥 6 架僚机' },
+};
 
 export type WorkshopFailureReason =
   | 'out_of_bounds'
@@ -21,7 +47,9 @@ export type WorkshopFailureReason =
   | 'no_damage'
   | 'insufficient_credits'
   | 'unknown_module'
-  | 'core_not_for_sale';
+  | 'core_not_for_sale'
+  | 'max_tier'
+  | 'not_allowed_here';
 
 export interface WorkshopMutationResult {
   success: boolean;
@@ -51,7 +79,67 @@ function clonePlayer(player: PlayerState): PlayerState {
     ...(player.activeMissions
       ? { activeMissions: player.activeMissions.map((m) => ({ ...m, reward: { ...m.reward } })) }
       : {}),
+    ...(player.tradeCharterStationIds ? { tradeCharterStationIds: [...player.tradeCharterStationIds] } : {}),
+    ...(player.achievedAmbitions ? { achievedAmbitions: [...player.achievedAmbitions] } : {}),
   };
+}
+
+export function inferMinHullTier(cells: readonly PlacedModule[], wingmenCount = 0): HullTier {
+  let maxCoord = 0;
+  for (const c of cells) {
+    const m = Math.max(Math.abs(c.gx), Math.abs(c.gy));
+    if (m > maxCoord) maxCoord = m;
+  }
+  if (maxCoord > 4 || wingmenCount > 4) return 4;
+  if (maxCoord > 3 || wingmenCount > 2) return 3;
+  if (maxCoord > 2 || wingmenCount > 1) return 2;
+  return 1;
+}
+
+export function resolvePlayerHullTier(player: Pick<PlayerState, 'hullTier' | 'shipCells' | 'wingmen'>): HullTier {
+  const minTier = inferMinHullTier(player.shipCells, player.wingmen?.length ?? 0);
+  const current = player.hullTier ?? 1;
+  return Math.max(current, minTier) as HullTier;
+}
+
+export function getHullGridRadius(tier: HullTier): number {
+  return HULL_TIER_SPECS[tier].radius;
+}
+
+export function getWingmanLimitForTier(tier: HullTier): number {
+  return HULL_TIER_SPECS[tier].maxWingmen;
+}
+
+export function canUpgradeHullAt(
+  dockKind: DockKind,
+  station?: Pick<StationState, 'stationType'>,
+  playerBase?: Pick<PlayerBaseState, 'claimed'> | null,
+): boolean {
+  if (dockKind === 'player_base') return Boolean(playerBase?.claimed);
+  if (dockKind === 'station') return (station?.stationType ?? 'capital') === 'capital';
+  return false;
+}
+
+export function upgradePlayerHullTier(
+  player: PlayerState,
+  options?: { canUpgradeHere?: boolean },
+): { success: boolean; reason?: WorkshopFailureReason; nextTier: HullTier; cost: number; playerState: PlayerState } {
+  const currentTier = resolvePlayerHullTier(player);
+  if (options?.canUpgradeHere === false) {
+    return { success: false, reason: 'not_allowed_here', nextTier: currentTier, cost: 0, playerState: clonePlayer(player) };
+  }
+  if (currentTier >= 4) {
+    return { success: false, reason: 'max_tier', nextTier: 4, cost: 0, playerState: clonePlayer(player) };
+  }
+  const nextTier = (currentTier + 1) as HullTier;
+  const cost = HULL_TIER_SPECS[nextTier].upgradeCost;
+  if (player.credits < cost) {
+    return { success: false, reason: 'insufficient_credits', nextTier, cost, playerState: clonePlayer(player) };
+  }
+  const next = clonePlayer(player);
+  next.credits -= cost;
+  next.hullTier = nextTier;
+  return { success: true, nextTier, cost, playerState: next };
 }
 
 export function isWithinWorkshopGrid(
@@ -129,10 +217,12 @@ export function installWarehouseModule(
   gx: number,
   gy: number,
   moduleId: string,
-  radius: number = WORKSHOP_GRID_RADIUS,
+  radius?: number,
   catalog?: readonly ModuleDefinition[],
 ): WorkshopMutationResult {
-  if (!isWithinWorkshopGrid(gx, gy, radius)) {
+  const effectiveRadius =
+    radius ?? (player.hullTier !== undefined ? getHullGridRadius(resolvePlayerHullTier(player)) : WORKSHOP_GRID_RADIUS);
+  if (!isWithinWorkshopGrid(gx, gy, effectiveRadius)) {
     return { success: false, reason: 'out_of_bounds', playerState: clonePlayer(player) };
   }
   const stock = player.moduleWarehouse[moduleId] ?? 0;
@@ -204,9 +294,10 @@ export function getStationShopModules(
   factionId: string,
   moduleCatalog: readonly ModuleDefinition[] = getModuleCatalog(),
   factions: readonly FactionDefinition[] = getFactions(),
+  station?: Pick<StationState, 'shopModules'>,
 ): { modules: ModuleDefinition[]; specialtyIds: Set<string> } {
   const faction = factions.find((f) => f.id === factionId);
-  const allowedIds = faction?.shopModules;
+  const allowedIds = station?.shopModules && station.shopModules.length > 0 ? station.shopModules : faction?.shopModules;
   if (!allowedIds || allowedIds.length === 0) {
     const modules = moduleCatalog.filter((m) => m.category !== 'core');
     const specialtyIds = new Set(modules.filter((m) => !BASE_SHOP_MODULE_IDS.has(m.id)).map((m) => m.id));

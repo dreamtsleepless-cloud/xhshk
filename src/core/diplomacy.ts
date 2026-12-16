@@ -260,6 +260,7 @@ export function isHostilePair(
   const b = factionB === 'wingman' ? 'player' : factionB;
   if (a === b) return false;
   if (a === 'pirate' || b === 'pirate') return true;
+  if ((a === 'player' && b === 'player_base') || (a === 'player_base' && b === 'player')) return false;
 
   if (a === 'player' || b === 'player') {
     if (options?.aggroPlayer) return true;

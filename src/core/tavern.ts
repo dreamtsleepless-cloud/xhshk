@@ -1,6 +1,6 @@
 import { createShipFromBlueprint, getModuleDef } from './shipGrid';
 import type { HireCandidate, PlayerState, StationState, WingmanPersonality, WingmanState } from './types';
-import { calculateRepairQuote, type RepairQuote } from './workshop';
+import { calculateRepairQuote, getWingmanLimitForTier, resolvePlayerHullTier, type RepairQuote } from './workshop';
 
 export const MAX_WINGMEN = 3;
 export const HIRE_POOL_SIZE = 3;
@@ -50,7 +50,16 @@ function clonePlayer(player: PlayerState): PlayerState {
     ...(player.activeMissions
       ? { activeMissions: player.activeMissions.map((m) => ({ ...m, reward: { ...m.reward } })) }
       : {}),
+    ...(player.tradeCharterStationIds ? { tradeCharterStationIds: [...player.tradeCharterStationIds] } : {}),
+    ...(player.achievedAmbitions ? { achievedAmbitions: [...player.achievedAmbitions] } : {}),
   };
+}
+
+export function getMaxWingmenForPlayer(player: PlayerState): number {
+  if (player.hullTier !== undefined) {
+    return getWingmanLimitForTier(resolvePlayerHullTier(player));
+  }
+  return MAX_WINGMEN;
 }
 
 function cloneStation(station: StationState): StationState {
@@ -76,9 +85,10 @@ function hashString(input: string): number {
   return h;
 }
 
-export function generateHirePool(stationId: string, refreshCycle = 0): HireCandidate[] {
+export function generateHirePool(stationId: string, refreshCycle = 0, poolSize = HIRE_POOL_SIZE): HireCandidate[] {
   const seed = hashString(stationId) + refreshCycle;
-  return CANDIDATE_TEMPLATES.slice(0, HIRE_POOL_SIZE).map((tpl, idx) => {
+  const count = Math.max(1, Math.min(HIRE_POOL_SIZE, poolSize));
+  return CANDIDATE_TEMPLATES.slice(0, count).map((tpl, idx) => {
     const callsign = tpl.callsigns[(seed + idx) % tpl.callsigns.length];
     return {
       id: `${stationId}_hire_${refreshCycle}_${idx}`,
@@ -92,13 +102,14 @@ export function generateHirePool(stationId: string, refreshCycle = 0): HireCandi
 }
 
 export function ensureStationHirePool(station: StationState, simTimeSec = 0): StationState {
+  const targetSize = station.stationType === 'industry' ? 1 : station.stationType === 'outpost' ? 2 : HIRE_POOL_SIZE;
   const hasPool = Array.isArray(station.hirePool) && station.hirePool.length > 0;
   const due = simTimeSec >= (station.hirePoolRefreshAtSec ?? 0);
   if (hasPool && !due) return cloneStation(station);
 
   const cycle = Math.floor(Math.max(0, simTimeSec) / HIRE_POOL_REFRESH_SEC);
   const next = cloneStation(station);
-  next.hirePool = generateHirePool(station.id, cycle);
+  next.hirePool = generateHirePool(station.id, cycle, targetSize);
   next.hirePoolRefreshAtSec = (cycle + 1) * HIRE_POOL_REFRESH_SEC;
   return next;
 }
@@ -120,7 +131,7 @@ export function hireWingman(player: PlayerState, station: StationState, candidat
   }
 
   const currentWingmen = player.wingmen ?? [];
-  if (currentWingmen.length >= MAX_WINGMEN) {
+  if (currentWingmen.length >= getMaxWingmenForPlayer(player)) {
     return { success: false, reason: 'roster_full', playerState: clonePlayer(player), stationState: normalizedStation };
   }
 

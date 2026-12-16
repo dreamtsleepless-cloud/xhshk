@@ -1,14 +1,15 @@
 import { eventBus } from '../core/eventBus';
 import { getBlueprintCatalog, getModuleDef } from '../core/shipGrid';
 import {
-  MAX_WINGMEN,
   calculateWingmanRepairQuote,
   dismissWingman,
   ensureStationHirePool,
+  getMaxWingmenForPlayer,
   hireWingman,
   repairWingman,
 } from '../core/tavern';
 import type { PlayerState, StationState, WingmanPersonality } from '../core/types';
+import { resolvePlayerHullTier } from '../core/workshop';
 import type { MarketSyncCallbacks } from './MarketView';
 
 const PERSONALITY_LABEL: Record<WingmanPersonality, string> = {
@@ -25,6 +26,8 @@ export function renderTavernTab(
 ): void {
   const normalizedStation = ensureStationHirePool(station);
   const wingmen = player.wingmen ?? [];
+  const maxWingmen = getMaxWingmenForPlayer(player);
+  const hullTier = resolvePlayerHullTier(player);
   const pool = normalizedStation.hirePool ?? [];
   const blueprints = new Map(getBlueprintCatalog().map((b) => [b.id, b.name]));
 
@@ -33,7 +36,7 @@ export function renderTavernTab(
 
   const rosterTitle = document.createElement('h3');
   rosterTitle.style.cssText = 'margin:0 0 6px;font-size:13px;color:#38bdf8;';
-  rosterTitle.textContent = `现役僚机编队 (${wingmen.length} / ${MAX_WINGMEN})`;
+  rosterTitle.textContent = `现役僚机编队 (${wingmen.length} / ${maxWingmen})${hullTier < 4 ? ' · 在主城/母港工坊升级船体可扩容僚机上限' : ''}`;
   wrap.appendChild(rosterTitle);
 
   if (wingmen.length === 0) {
@@ -91,7 +94,7 @@ export function renderTavernTab(
     wrap.appendChild(emptyPool);
   } else {
     for (const cand of pool) {
-      const disabled = wingmen.length >= MAX_WINGMEN || player.credits < cand.hireCost;
+      const disabled = wingmen.length >= maxWingmen || player.credits < cand.hireCost;
       const row = document.createElement('div');
       row.className = 'market-row';
       row.innerHTML = `
@@ -110,7 +113,7 @@ export function renderTavernTab(
       row.querySelector('[data-act="hire"]')?.addEventListener('click', () => {
         const res = hireWingman(player, normalizedStation, cand.id);
         if (!res.success) {
-          const msg = res.reason === 'roster_full' ? `编队已满 (${MAX_WINGMEN} 架上限)` : '金币不足，无法雇佣';
+          const msg = res.reason === 'roster_full' ? `当前船体仅支持最多 ${maxWingmen} 架僚机` : '金币不足，无法雇佣';
           return callbacks.onError(msg);
         }
         if (res.hired) eventBus.emit('wingman:hired', { wingmanId: res.hired.id });

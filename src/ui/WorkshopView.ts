@@ -1,13 +1,30 @@
 import { getUsedCargoVolume } from '../core/economy';
 import { calculateShipStats, getModuleDef, getPowerEfficiency } from '../core/shipGrid';
-import type { ModuleDefinition, PlacedModule, PlayerState } from '../core/types';
-import { WORKSHOP_GRID_RADIUS, calculateRepairQuote, getValidPlacementCoords } from '../core/workshop';
+import type { HullTier, ModuleDefinition, PlacedModule, PlayerState } from '../core/types';
+import {
+  HULL_TIER_SPECS,
+  calculateRepairQuote,
+  getValidPlacementCoords,
+  resolvePlayerHullTier,
+} from '../core/workshop';
 
 export interface WorkshopCallbacks {
   onInstall: (gx: number, gy: number, moduleId: string) => void;
   onUninstall: (gx: number, gy: number) => void;
   onRepair: () => void;
+  onUpgradeHull: () => void;
 }
+
+export interface WorkshopRenderOptions {
+  canUpgradeHull?: boolean;
+}
+
+const CELL_SIZE_BY_TIER: Readonly<Record<HullTier, { lg: number; sm: number }>> = {
+  1: { lg: 44, sm: 36 },
+  2: { lg: 38, sm: 30 },
+  3: { lg: 34, sm: 26 },
+  4: { lg: 25, sm: 20 },
+};
 
 const CATEGORY_SHORT: Record<ModuleDefinition['category'], string> = {
   core: '核',
@@ -88,7 +105,16 @@ export class WorkshopView {
     `;
   }
 
-  render(container: HTMLElement, player: PlayerState, callbacks: WorkshopCallbacks): void {
+  render(
+    container: HTMLElement,
+    player: PlayerState,
+    callbacks: WorkshopCallbacks,
+    options: WorkshopRenderOptions = {},
+  ): void {
+    const hullTier = resolvePlayerHullTier(player);
+    const tierSpec = HULL_TIER_SPECS[hullTier];
+    const gridRadius = tierSpec.radius;
+    const cellSizing = CELL_SIZE_BY_TIER[hullTier];
     const warehouseEntries = Object.entries(player.moduleWarehouse).filter(([, qty]) => qty > 0);
     if (this.selectedModuleId && (player.moduleWarehouse[this.selectedModuleId] ?? 0) <= 0) {
       this.selectedModuleId = null;
@@ -99,7 +125,9 @@ export class WorkshopView {
 
     const cellMap = new Map<string, PlacedModule>(player.shipCells.map((c) => [`${c.gx},${c.gy}`, c]));
     const validSet = new Set<string>(
-      this.selectedModuleId ? getValidPlacementCoords(player.shipCells, this.selectedModuleId).map((c) => `${c.gx},${c.gy}`) : [],
+      this.selectedModuleId
+        ? getValidPlacementCoords(player.shipCells, this.selectedModuleId, gridRadius).map((c) => `${c.gx},${c.gy}`)
+        : [],
     );
 
     const stats = calculateShipStats(player.shipCells);
@@ -154,14 +182,14 @@ export class WorkshopView {
           this.inspectedPlaced = null;
           this.selectedModuleId = this.selectedModuleId === modId ? null : modId;
           this.mode = 'install';
-          this.render(container, player, callbacks);
+          this.render(container, player, callbacks, options);
         });
         list.appendChild(btn);
       }
     }
     left.appendChild(list);
 
-    // 中栏：模式切换 + 9x9 拼装网格 + 模块机制详情卡
+    // 中栏：模式切换 + 动态船体拼装网格 + 模块机制详情卡
     const center = document.createElement('div');
     center.className = 'workshop-center';
     const modeBar = document.createElement('div');
@@ -169,11 +197,12 @@ export class WorkshopView {
     modeBar.innerHTML = `
       <button type="button" class="mode-switch-btn ${this.mode === 'install' ? 'is-active' : ''}" data-mode="install">安装模式</button>
       <button type="button" class="mode-switch-btn ${this.mode === 'uninstall' ? 'is-active is-danger' : ''}" data-mode="uninstall">拆除模式</button>
+      <span class="tier-pill">${tierSpec.name} · ${tierSpec.gridSize}×${tierSpec.gridSize}</span>
     `;
     modeBar.querySelectorAll<HTMLButtonElement>('[data-mode]').forEach((btn) => {
       btn.addEventListener('click', () => {
         this.mode = btn.dataset.mode === 'uninstall' ? 'uninstall' : 'install';
-        this.render(container, player, callbacks);
+        this.render(container, player, callbacks, options);
       });
     });
 
@@ -183,12 +212,17 @@ export class WorkshopView {
       this.mode === 'uninstall'
         ? '拆除模式：点击已装模块即可拆回仓库（核心不可拆）'
         : '点选绿格安装 · 点击已装模块查看详情 · 右键或切拆除模式拆卸';
+    const gridScroll = document.createElement('div');
+    gridScroll.className = 'workshop-grid-scroll';
     const grid = document.createElement('div');
     grid.className = 'workshop-grid';
+    grid.style.setProperty('--grid-size', String(tierSpec.gridSize));
+    grid.style.setProperty('--cell-size', `${cellSizing.lg}px`);
+    grid.style.setProperty('--cell-size-sm', `${cellSizing.sm}px`);
     grid.addEventListener('contextmenu', (e) => e.preventDefault());
 
-    for (let gy = -WORKSHOP_GRID_RADIUS; gy <= WORKSHOP_GRID_RADIUS; gy++) {
-      for (let gx = -WORKSHOP_GRID_RADIUS; gx <= WORKSHOP_GRID_RADIUS; gx++) {
+    for (let gy = -gridRadius; gy <= gridRadius; gy++) {
+      for (let gx = -gridRadius; gx <= gridRadius; gx++) {
         const key = `${gx},${gy}`;
         const placed = cellMap.get(key);
         const isValid = validSet.has(key);
@@ -246,9 +280,18 @@ export class WorkshopView {
         grid.appendChild(cellEl);
       }
     }
-    center.append(modeBar, gridHelp, grid, inspector);
+    gridScroll.appendChild(grid);
+    center.append(modeBar, gridHelp, gridScroll, inspector);
 
-    // 右栏：属性实时预览 & 一键维修
+    // 右栏：属性实时预览 & 船体扩容 & 一键维修
+    const nextSpec = hullTier < 4 ? HULL_TIER_SPECS[(hullTier + 1) as HullTier] : null;
+    const canUpgradeHere = options.canUpgradeHull ?? true;
+    const upgradeDisabled = !nextSpec || !canUpgradeHere || player.credits < nextSpec.upgradeCost;
+    const upgradeText = !nextSpec
+      ? '已达终极无畏规格'
+      : !canUpgradeHere
+        ? `扩容需停靠主城或私人母港`
+        : `扩容至 ${nextSpec.name} (${nextSpec.upgradeCost} CR)`;
     const right = document.createElement('div');
     right.className = 'workshop-panel';
     const extraStats = [
@@ -277,6 +320,15 @@ export class WorkshopView {
       </div>
       <div class="repair-box">
         <div class="repair-info">
+          <strong>${tierSpec.name}</strong> · ${tierSpec.description}
+          ${nextSpec ? `<div style="margin-top:3px;color:#7dd3fc;">下阶：${nextSpec.description}</div>` : ''}
+        </div>
+        <button type="button" class="action-btn is-upgrade" data-action="upgradeHull" ${upgradeDisabled ? 'disabled' : ''}>
+          ${upgradeText}
+        </button>
+      </div>
+      <div class="repair-box">
+        <div class="repair-info">
           ${repairQuote.missingHp > 0 ? `受损模块 ${repairQuote.damagedCount} 个（共缺 ${repairQuote.missingHp} 耐久）` : '全船结构完好，无需维修'}
         </div>
         <button type="button" class="action-btn is-repair" data-action="repair" ${repairQuote.missingHp === 0 || player.credits < repairQuote.totalCost ? 'disabled' : ''}>
@@ -284,6 +336,7 @@ export class WorkshopView {
         </button>
       </div>
     `;
+    right.querySelector('[data-action="upgradeHull"]')?.addEventListener('click', callbacks.onUpgradeHull);
     right.querySelector('[data-action="repair"]')?.addEventListener('click', callbacks.onRepair);
 
     layout.append(left, center, right);

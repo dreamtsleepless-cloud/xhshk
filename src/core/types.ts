@@ -26,12 +26,27 @@ export interface ShipStats {
   ramRecoilReduction: number;
 }
 
+export type StationRole = 'capital' | 'industry' | 'outpost';
+
+export type RiskRing = 'inner' | 'mid' | 'outer';
+
+export type AirspaceZoneKind = 'safe' | 'free' | 'danger';
+
+export interface AirspaceStatus {
+  kind: AirspaceZoneKind;
+  label: string;
+  ring: RiskRing;
+  stationName?: string;
+}
+
 export interface StationState {
   id: string;
   name: string;
   factionId: string;
   x: number;
   y: number;
+  stationType?: StationRole;
+  shopModules?: string[];
   inventory: Record<string, number>;       // 当前库存
   targetInventory: Record<string, number>; // 基准库存，低于基准则涨价，高于则降价
   produces?: Record<string, number>;       // 每秒产出速率
@@ -46,6 +61,37 @@ export interface StationState {
   missionBoardRefreshAtSec?: number;       // 悬赏合约下次刷新时间戳
 }
 
+export type HullTier = 1 | 2 | 3 | 4;
+
+export type AmbitionId = 'tycoon' | 'warlord' | 'hunter' | 'kingmaker';
+
+export interface AmbitionProgress {
+  id: AmbitionId;
+  title: string;
+  subtitle: string;
+  epithet: string;
+  achieved: boolean;
+  progress: number;
+  summary: string;
+  nextHint: string;
+}
+
+export interface AmbitionSnapshot {
+  routes: AmbitionProgress[];
+  netWorth: number;
+  playerControlledStations: number;
+  stargateKeys: number;
+  tradeCharters: number;
+  playTimeSec: number;
+  totalKills: number;
+  achievedIds: AmbitionId[];
+}
+
+export interface AmbitionAchievedPayload {
+  ambition: AmbitionProgress;
+  snapshot: AmbitionSnapshot;
+}
+
 export interface PlayerState {
   credits: number;
   shipCells: PlacedModule[];
@@ -57,6 +103,12 @@ export interface PlayerState {
   activeMissions?: ActiveMission[];        // 已接取的悬赏任务（最多 3 个）
   completedMissionCount?: number;          // 已完成悬赏计数
   bossDefeated?: boolean;                  // 是否已击败失落星冢终局 Boss
+  hullTier?: HullTier;                     // 船体级数 T1~T4
+  stargateKeys?: number;                   // 远古星门密钥收集数
+  tradeCharterStationIds?: string[];       // 已买断贸易特许权的空间站 ID
+  achievedAmbitions?: AmbitionId[];        // 已达成的终局霸业路线
+  playTimeSec?: number;                    // 累计航行时长（秒）
+  totalKills?: number;                     // 累计击毁敌舰数
 }
 
 export interface ModuleStats {
@@ -113,6 +165,8 @@ export interface StationConfig {
   name: string;
   x: number;
   y: number;
+  stationType?: StationRole;
+  shopModules?: string[];
   targetInventory: Record<string, number>;
   initialInventory: Record<string, number>;
   produces?: Record<string, number>;
@@ -130,6 +184,7 @@ export interface FactionDefinition {
   shortages: string[];
   shopModules?: string[];
   station: StationConfig;
+  stations?: StationConfig[];
 }
 
 export interface BlueprintCell {
@@ -213,13 +268,18 @@ export interface StationBeacon {
   color: string;
   x: number;
   y: number;
+  stationType?: StationRole;
 }
+
+export type DockKind = 'station' | 'black_market' | 'player_base';
 
 export interface DockHint {
   stationId: string;
   stationName: string;
   canDock: boolean;
   speedTooHigh: boolean;
+  dockKind?: DockKind;
+  poiId?: string;
 }
 
 export interface WorldNewsEvent {
@@ -424,6 +484,49 @@ export interface BossDefeatedPayload {
   totalCredits: number;
 }
 
+export type PoiKind = 'wreck_graveyard' | 'sos_distress' | 'black_market' | 'rare_asteroids';
+
+export interface PoiState {
+  id: string;
+  kind: PoiKind;
+  x: number;
+  y: number;
+  ring: RiskRing;
+  discovered: boolean;
+  cleared: boolean;
+  respawnAtSec?: number;
+  factionId?: string;
+  seed: number;
+}
+
+export interface PlayerBaseConvoyState {
+  id: string;
+  targetStationId: string;
+  targetStationName: string;
+  x: number;
+  y: number;
+  returning: boolean;
+  payoutCredits: number;
+  distressActive: boolean;
+  hpRatio: number;
+}
+
+export interface PlayerBaseState {
+  id: string;
+  x: number;
+  y: number;
+  claimed: boolean;
+  garrisonCleared: boolean;
+  name: string;
+  level: number;
+  autoConvoyEnabled: boolean;
+  convoyCooldownSec: number;
+  activeConvoy: PlayerBaseConvoyState | null;
+  storedCargo: Record<string, number>;
+  storedModules: Record<string, number>;
+  totalDividendEarned: number;
+}
+
 export interface StarMapSnapshot {
   stations: StationState[];
   fleets: StarMapFleetDot[];
@@ -434,6 +537,8 @@ export interface StarMapSnapshot {
   hotspots: PriceHotspot[];
   missions?: ActiveMission[];
   bossZone?: BossZoneInfo;
+  pois?: PoiState[];
+  playerBase?: PlayerBaseState;
 }
 
 export interface WorldState {
@@ -450,6 +555,8 @@ export interface SavedGameData {
   shipPosition: { x: number; y: number };
   stations: StationState[];
   worldSim?: WorldSimState;
+  pois?: PoiState[];
+  playerBase?: PlayerBaseState;
 }
 
 export interface HudTelemetryPayload {
@@ -480,6 +587,8 @@ export interface HudTelemetryPayload {
   activeMissions?: ActiveMission[];
   simTimeSec?: number;
   bossStatus?: BossHudStatus;
+  airspace?: AirspaceStatus;
+  hullTier?: HullTier;
 }
 
 export interface ToastPayload {
@@ -504,8 +613,17 @@ export type SoundKind =
   | 'trade';
 
 export interface GameEventMap {
-  'dock:open': { stationId: string; stationState: StationState; playerState: PlayerState; simTimeSec?: number };
+  'dock:open': {
+    stationId: string;
+    stationState: StationState;
+    playerState: PlayerState;
+    simTimeSec?: number;
+    dockKind?: DockKind;
+    playerBase?: PlayerBaseState;
+    poiId?: string;
+  };
   'dock:state-sync': { stationState: StationState; playerState: PlayerState };
+  'base:state-sync': { playerBase: PlayerBaseState; playerState: PlayerState };
   'dock:close': { stationId: string };
   'ship:updated': { shipCells: PlacedModule[]; stats: ShipStats };
   'ship:damaged': { gx: number; gy: number; damage: number; coreDestroyed: boolean };
@@ -541,4 +659,13 @@ export interface GameEventMap {
   };
   'camera:zoom': { delta: number };
   'dock:request': undefined;
+  'ambitions:toggle': undefined;
+  'ambitions:update': AmbitionSnapshot;
+  'ambition:achieved': AmbitionAchievedPayload;
+  'ambitions:viewed': undefined;
+  'save-manager:open': undefined;
+  'save:snapshot-request': undefined;
+  'save:snapshot-ready': { data: SavedGameData };
+  'station:capture-prompt': { stationId: string; stationName: string } | null;
+  'station:capture-confirm': { stationId: string };
 }

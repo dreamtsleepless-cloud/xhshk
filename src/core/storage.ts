@@ -1,8 +1,11 @@
+import { migrateStationList } from './economy';
 import { isValidActiveMission, isValidMissionOffer } from './missions';
 import { getModuleDef } from './shipGrid';
-import type { SavedGameData } from './types';
+import type { HullTier, SavedGameData } from './types';
+import { inferMinHullTier } from './workshop';
 
 export const SAVE_STORAGE_KEY = 'xhshk_save_v1';
+export const SAVE_EXPORT_FORMAT = 'xhshk_save_export';
 
 export interface StorageLike {
   getItem(key: string): string | null;
@@ -76,6 +79,68 @@ const VALID_FLEET_ROLES = new Set(['convoy', 'patrol', 'invasion', 'pirate']);
 const VALID_STANDINGS = new Set(['allied', 'neutral', 'hostile', 'war']);
 const VALID_PERSONALITIES = new Set(['aggressive', 'defensive', 'scavenger']);
 const VALID_ORDERS = new Set(['escort', 'focus', 'guard']);
+const VALID_STATION_ROLES = new Set(['capital', 'industry', 'outpost']);
+const VALID_POI_KINDS = new Set(['wreck_graveyard', 'sos_distress', 'black_market', 'rare_asteroids']);
+const VALID_RINGS = new Set(['inner', 'mid', 'outer']);
+const VALID_AMBITIONS = new Set(['tycoon', 'warlord', 'hunter', 'kingmaker']);
+
+function isValidPoi(p: unknown): boolean {
+  return (
+    isRecord(p) &&
+    typeof p.id === 'string' &&
+    typeof p.kind === 'string' &&
+    VALID_POI_KINDS.has(p.kind) &&
+    isFiniteNumber(p.x) &&
+    isFiniteNumber(p.y) &&
+    typeof p.ring === 'string' &&
+    VALID_RINGS.has(p.ring) &&
+    typeof p.discovered === 'boolean' &&
+    typeof p.cleared === 'boolean' &&
+    isFiniteNumber(p.seed) &&
+    (p.respawnAtSec === undefined || isFiniteNumber(p.respawnAtSec))
+  );
+}
+
+function isValidPlayerBase(b: unknown): boolean {
+  if (
+    !isRecord(b) ||
+    typeof b.id !== 'string' ||
+    !isFiniteNumber(b.x) ||
+    !isFiniteNumber(b.y) ||
+    typeof b.claimed !== 'boolean' ||
+    typeof b.garrisonCleared !== 'boolean' ||
+    typeof b.name !== 'string' ||
+    !isFiniteNumber(b.level) ||
+    !Number.isInteger(b.level) ||
+    b.level < 1 ||
+    b.level > 3 ||
+    typeof b.autoConvoyEnabled !== 'boolean' ||
+    !isFiniteNumber(b.convoyCooldownSec) ||
+    !isValidNumberRecord(b.storedCargo) ||
+    !isValidNumberRecord(b.storedModules) ||
+    !isFiniteNumber(b.totalDividendEarned)
+  ) {
+    return false;
+  }
+  if (b.activeConvoy !== null) {
+    const c = b.activeConvoy;
+    if (
+      !isRecord(c) ||
+      typeof c.id !== 'string' ||
+      typeof c.targetStationId !== 'string' ||
+      typeof c.targetStationName !== 'string' ||
+      !isFiniteNumber(c.x) ||
+      !isFiniteNumber(c.y) ||
+      typeof c.returning !== 'boolean' ||
+      !isFiniteNumber(c.payoutCredits) ||
+      typeof c.distressActive !== 'boolean' ||
+      !isFiniteNumber(c.hpRatio)
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
 
 function isValidHireCandidate(cand: unknown): boolean {
   return (
@@ -223,6 +288,38 @@ export function deserializeGameState(raw: string | null): SavedGameData | null {
     }
     if (playerState.completedMissionCount !== undefined && !isFiniteNumber(playerState.completedMissionCount)) return null;
     if (playerState.bossDefeated !== undefined && typeof playerState.bossDefeated !== 'boolean') return null;
+    if (
+      playerState.hullTier !== undefined &&
+      (!isFiniteNumber(playerState.hullTier) || !Number.isInteger(playerState.hullTier) || playerState.hullTier < 1 || playerState.hullTier > 4)
+    ) {
+      return null;
+    }
+    if (
+      playerState.stargateKeys !== undefined &&
+      (!isFiniteNumber(playerState.stargateKeys) || !Number.isInteger(playerState.stargateKeys) || playerState.stargateKeys < 0)
+    ) {
+      return null;
+    }
+    if (
+      playerState.tradeCharterStationIds !== undefined &&
+      (!Array.isArray(playerState.tradeCharterStationIds) || !playerState.tradeCharterStationIds.every((id) => typeof id === 'string'))
+    ) {
+      return null;
+    }
+    if (
+      playerState.achievedAmbitions !== undefined &&
+      (!Array.isArray(playerState.achievedAmbitions) ||
+        !playerState.achievedAmbitions.every((id) => typeof id === 'string' && VALID_AMBITIONS.has(id)))
+    ) {
+      return null;
+    }
+    if (playerState.playTimeSec !== undefined && (!isFiniteNumber(playerState.playTimeSec) || playerState.playTimeSec < 0)) return null;
+    if (
+      playerState.totalKills !== undefined &&
+      (!isFiniteNumber(playerState.totalKills) || !Number.isInteger(playerState.totalKills) || playerState.totalKills < 0)
+    ) {
+      return null;
+    }
     if (!isRecord(shipPosition) || !isFiniteNumber(shipPosition.x) || !isFiniteNumber(shipPosition.y)) {
       return null;
     }
@@ -243,6 +340,8 @@ export function deserializeGameState(raw: string | null): SavedGameData | null {
       ) {
         return null;
       }
+      if (st.stationType !== undefined && (typeof st.stationType !== 'string' || !VALID_STATION_ROLES.has(st.stationType))) return null;
+      if (st.shopModules !== undefined && (!Array.isArray(st.shopModules) || !st.shopModules.every((id) => typeof id === 'string'))) return null;
       if (st.garrisonStrength !== undefined && !isFiniteNumber(st.garrisonStrength)) return null;
       if (st.maxGarrison !== undefined && !isFiniteNumber(st.maxGarrison)) return null;
       if (st.supplyRatio !== undefined && !isFiniteNumber(st.supplyRatio)) return null;
@@ -259,6 +358,12 @@ export function deserializeGameState(raw: string | null): SavedGameData | null {
       return null;
     }
     if (parsed.worldSim !== undefined && !isValidWorldSim(parsed.worldSim)) {
+      return null;
+    }
+    if (parsed.pois !== undefined && (!Array.isArray(parsed.pois) || !parsed.pois.every(isValidPoi))) {
+      return null;
+    }
+    if (parsed.playerBase !== undefined && !isValidPlayerBase(parsed.playerBase)) {
       return null;
     }
 
@@ -285,10 +390,92 @@ export function saveGameState(data: SavedGameData, storage: StorageLike | undefi
   }
 }
 
+export function migrateSavedGameData(data: SavedGameData): SavedGameData {
+  const inferredTier = inferMinHullTier(data.playerState.shipCells, data.playerState.wingmen?.length ?? 0);
+  const currentTier = data.playerState.hullTier;
+  let nextPlayer = data.playerState;
+  if (currentTier !== undefined) {
+    const unlockedTier = Math.max(currentTier, inferredTier) as HullTier;
+    if (unlockedTier !== currentTier) {
+      nextPlayer = { ...data.playerState, hullTier: unlockedTier };
+    }
+  } else if (inferredTier > 1) {
+    nextPlayer = { ...data.playerState, hullTier: inferredTier };
+  }
+
+  return {
+    ...data,
+    playerState: nextPlayer,
+    stations: migrateStationList(data.stations),
+  };
+}
+
+export function computeSaveChecksum(text: string): string {
+  let hash = 2166136261;
+  for (let i = 0; i < text.length; i++) {
+    hash ^= text.charCodeAt(i);
+    hash = Math.imul(hash, 16777619) >>> 0;
+  }
+  return hash.toString(16).padStart(8, '0');
+}
+
+export function exportSaveString(data: SavedGameData): string {
+  const payloadJson = JSON.stringify(data);
+  return JSON.stringify({
+    format: SAVE_EXPORT_FORMAT,
+    schemaVersion: 1,
+    exportedAt: Date.now(),
+    checksum: computeSaveChecksum(payloadJson),
+    payload: data,
+  });
+}
+
+export function parseAndValidateSave(
+  rawText: string,
+): { ok: true; data: SavedGameData } | { ok: false; error: string } {
+  const trimmed = rawText.trim();
+  if (!trimmed) {
+    return { ok: false, error: '存档内容为空，请粘贴存档码或选择 .json 文件。' };
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(trimmed);
+  } catch {
+    return { ok: false, error: 'JSON 格式解析失败，存档文本可能已被截断或损坏。' };
+  }
+
+  if (!isRecord(parsed)) {
+    return { ok: false, error: '存档结构无效：根节点必须是 JSON 对象。' };
+  }
+
+  let candidateRaw: string;
+  if (parsed.format === SAVE_EXPORT_FORMAT) {
+    if (parsed.schemaVersion !== 1 || !isRecord(parsed.payload) || typeof parsed.checksum !== 'string') {
+      return { ok: false, error: '导出存档封装格式不完整或版本不支持。' };
+    }
+    const serializedPayload = JSON.stringify(parsed.payload);
+    if (computeSaveChecksum(serializedPayload) !== parsed.checksum) {
+      return { ok: false, error: '存档校验和验证失败，文本已被篡改或存在字符缺失。' };
+    }
+    candidateRaw = serializedPayload;
+  } else {
+    candidateRaw = JSON.stringify(parsed);
+  }
+
+  const validated = deserializeGameState(candidateRaw);
+  if (!validated) {
+    return { ok: false, error: '存档核心字段校验失败（飞船核心模块、空间站或版本不合法）。' };
+  }
+
+  return { ok: true, data: migrateSavedGameData(validated) };
+}
+
 export function loadGameState(storage: StorageLike | undefined = resolveDefaultStorage()): SavedGameData | null {
   if (!storage) return null;
   try {
-    return deserializeGameState(storage.getItem(SAVE_STORAGE_KEY));
+    const parsed = deserializeGameState(storage.getItem(SAVE_STORAGE_KEY));
+    return parsed ? migrateSavedGameData(parsed) : null;
   } catch {
     return null;
   }

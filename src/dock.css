@@ -219,6 +219,13 @@
   color: #dcfce7;
 }
 
+.action-btn.is-upgrade {
+  width: 100%;
+  border-color: rgba(250, 204, 21, 0.55);
+  background: rgba(161, 98, 7, 0.34);
+  color: #fef08a;
+}
+
 .action-btn:disabled {
   opacity: 0.4;
   cursor: not-allowed;
@@ -307,12 +314,18 @@
   color: #94a3b8;
 }
 
+.workshop-grid-scroll {
+  max-width: 100%;
+  overflow: auto;
+  border-radius: 10px;
+}
+
 .workshop-grid {
   display: grid;
-  grid-template-columns: repeat(9, 36px);
-  grid-template-rows: repeat(9, 36px);
-  gap: 4px;
-  padding: 10px;
+  grid-template-columns: repeat(var(--grid-size, 9), var(--cell-size, 34px));
+  grid-template-rows: repeat(var(--grid-size, 9), var(--cell-size, 34px));
+  gap: 3px;
+  padding: 8px;
   border-radius: 10px;
   background: rgba(2, 6, 23, 0.85);
   border: 1px solid rgba(56, 189, 248, 0.25);
@@ -320,13 +333,13 @@
 
 .grid-cell {
   position: relative;
-  width: 36px;
-  height: 36px;
-  border-radius: 6px;
+  width: var(--cell-size, 34px);
+  height: var(--cell-size, 34px);
+  border-radius: 5px;
   border: 1px solid rgba(148, 163, 184, 0.16);
   background: rgba(15, 23, 42, 0.65);
   color: #f8fafc;
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 700;
   display: flex;
   align-items: center;
@@ -538,7 +551,19 @@
 
 .workshop-mode-bar {
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   gap: 8px;
+}
+
+.tier-pill {
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgba(250, 204, 21, 0.14);
+  border: 1px solid rgba(250, 204, 21, 0.45);
+  color: #fef08a;
+  font-size: 11px;
+  font-weight: 600;
 }
 
 .mode-switch-btn {
@@ -623,16 +648,16 @@
   }
 
   .workshop-grid {
-    grid-template-columns: repeat(9, 28px);
-    grid-template-rows: repeat(9, 28px);
-    gap: 3px;
+    grid-template-columns: repeat(var(--grid-size, 9), var(--cell-size-sm, 26px));
+    grid-template-rows: repeat(var(--grid-size, 9), var(--cell-size-sm, 26px));
+    gap: 2px;
     padding: 6px;
   }
 
   .grid-cell {
-    width: 28px;
-    height: 28px;
-    font-size: 11px;
+    width: var(--cell-size-sm, 26px);
+    height: var(--cell-size-sm, 26px);
+    font-size: 10px;
   }
 
   .warehouse-list {

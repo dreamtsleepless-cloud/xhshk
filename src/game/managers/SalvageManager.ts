@@ -1,8 +1,9 @@
 import Phaser from 'phaser';
 import { getCommodityCatalog, getCommodityDef, getUsedCargoVolume } from '../../core/economy';
 import { eventBus } from '../../core/eventBus';
+import { getZonePirateSpawnConfig } from '../../core/sectorZones';
 import { getModuleDef } from '../../core/shipGrid';
-import type { PlayerState } from '../../core/types';
+import type { PlayerState, RiskRing } from '../../core/types';
 import { SalvageItem, type SalvagePayload } from '../entities/SalvageItem';
 import type { ShipEntity } from '../entities/ShipEntity';
 
@@ -35,8 +36,9 @@ export class SalvageManager {
     );
   }
 
-  spawnPirateCoreLoot(x: number, y: number): void {
-    const creditAmount = 55 + Math.floor(Math.random() * 55);
+  spawnPirateCoreLoot(x: number, y: number, ring: RiskRing = 'mid'): void {
+    const cfg = getZonePirateSpawnConfig(ring);
+    const creditAmount = Math.round((55 + Math.floor(Math.random() * 55)) * cfg.lootMultiplier);
     const angle = Math.random() * Math.PI * 2;
     this.spawnItem(
       x,
@@ -46,10 +48,16 @@ export class SalvageManager {
       Math.sin(angle) * 55,
     );
 
+    if (cfg.rareModuleChance > 0 && Math.random() < cfg.rareModuleChance) {
+      const rarePool = ['ram_prow', 'shield_gen', 'repair_bay', 'drone_bay', 'weapon_railgun', 'weapon_scatter'];
+      const modId = rarePool[Math.floor(Math.random() * rarePool.length)];
+      this.spawnModule(x, y, modId, -Math.cos(angle) * 65, -Math.sin(angle) * 65);
+    }
+
     const commodities = getCommodityCatalog();
     if (commodities.length === 0) return;
 
-    const dropCount = Math.random() > 0.4 ? 2 : 1;
+    const dropCount = ring === 'outer' ? 3 : Math.random() > 0.4 ? 2 : 1;
     for (let i = 0; i < dropCount; i++) {
       const chosen = commodities[Math.floor(Math.random() * commodities.length)];
       const dir = angle + ((i + 1) * Math.PI * 2) / 3 + (Math.random() - 0.5) * 0.5;
@@ -59,7 +67,7 @@ export class SalvageManager {
         {
           kind: 'commodity',
           itemId: chosen.id,
-          quantity: 1,
+          quantity: ring === 'outer' ? 2 : 1,
           color: chosen.color,
         },
         Math.cos(dir) * 70,

@@ -1,4 +1,9 @@
 import {
+  TRADE_CHARTER_COST,
+  TYCOON_REQUIRED_CHARTERS,
+  buyStationTradeCharter,
+} from '../core/ambitions';
+import {
   buyCommodity,
   getCommodityCatalog,
   getCommodityPrice,
@@ -6,6 +11,7 @@ import {
   sellCommodity,
 } from '../core/economy';
 import { eventBus } from '../core/eventBus';
+import { PLAYER_BASE_FACTION_ID } from '../core/playerBase';
 import type { PlayerState, StationState } from '../core/types';
 import { buyModuleFromShop, getStationShopModules } from '../core/workshop';
 import { formatModuleCoreStats } from './WorkshopView';
@@ -110,6 +116,30 @@ export function renderMarketTab(
   }
 
   container.innerHTML = '';
+  if (station.factionId !== 'black_market' && station.factionId !== PLAYER_BASE_FACTION_ID) {
+    const ownedCharters = player.tradeCharterStationIds ?? [];
+    const hasCharter = ownedCharters.includes(station.id);
+    const charterBanner = document.createElement('div');
+    charterBanner.className = 'shop-faction-banner';
+    charterBanner.innerHTML = `
+      <div>
+        <strong>星域贸易特许权 (${ownedCharters.length}/${TYCOON_REQUIRED_CHARTERS})</strong>
+        <span style="margin-left:8px;">${hasCharter ? '已买断本站贸易特许权（星际大财阀路线推进中）' : '商业终局路线：买断 3 座空间站贸易特许权并积累 15,000 CR 总资产'}</span>
+      </div>
+      <button type="button" class="action-btn" data-act="buyCharter" ${hasCharter || player.credits < TRADE_CHARTER_COST ? 'disabled' : ''}>
+        ${hasCharter ? '✓ 已买断特许权' : `购买特许权 (-${TRADE_CHARTER_COST} CR)`}
+      </button>
+    `;
+    charterBanner.querySelector('[data-act="buyCharter"]')?.addEventListener('click', () => {
+      const res = buyStationTradeCharter(player, station);
+      if (!res.success) return callbacks.onError(res.reason === 'already_owned' ? '本站贸易特许权已买断' : '金币不足，无法购买特许权');
+      callbacks.onMutated(res.playerState, station, {
+        message: `已买断【${station.name}】贸易特许权 (-${res.cost} CR)`,
+        level: 'success',
+      });
+    });
+    container.appendChild(charterBanner);
+  }
   container.appendChild(table);
 }
 
@@ -120,14 +150,16 @@ export function renderShopTab(
   callbacks: MarketSyncCallbacks,
 ): void {
   const faction = getFactions().find((f) => f.id === station.factionId);
-  const { modules, specialtyIds } = getStationShopModules(station.factionId);
+  const { modules, specialtyIds } = getStationShopModules(station.factionId, undefined, undefined, station);
+  const roleLabel =
+    station.stationType === 'outpost' ? '军工军械库' : station.stationType === 'industry' ? '产业补给站' : '主城船坞';
 
   const banner = document.createElement('div');
   banner.className = 'shop-faction-banner';
   const specialtyNames = modules.filter((m) => specialtyIds.has(m.id)).map((m) => m.name);
   banner.innerHTML = `
-    <strong>${faction?.name ?? station.factionId}军械库</strong>
-    <span>${specialtyNames.length > 0 ? `本派系特供流派模块：${specialtyNames.join(' · ')}` : '供应标准通用模块'}</span>
+    <strong>${faction?.name ?? station.factionId} · ${roleLabel}</strong>
+    <span>${specialtyNames.length > 0 ? `本据点特供流派模块：${specialtyNames.join(' · ')}` : '供应基础通用模块（高级特供请前往军工前哨）'}</span>
   `;
 
   const grid = document.createElement('div');

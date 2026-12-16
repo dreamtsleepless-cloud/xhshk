@@ -574,3 +574,288 @@
 .victory-btn:hover {
   background: #fde047;
 }
+
+
+.ambitions-backdrop,
+.savemgr-backdrop {
+  position: fixed;
+  inset: 0;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(2, 6, 23, 0.78);
+  backdrop-filter: blur(8px);
+  pointer-events: auto;
+  z-index: 46;
+}
+
+.ambitions-backdrop.is-open,
+.savemgr-backdrop.is-open {
+  display: flex;
+}
+
+.ambitions-dialog,
+.savemgr-dialog {
+  width: min(860px, 96vw);
+  max-height: 90dvh;
+  display: flex;
+  flex-direction: column;
+  border-radius: 14px;
+  background: #0b1222;
+  border: 1px solid rgba(250, 204, 21, 0.35);
+  box-shadow: 0 24px 64px rgba(2, 6, 23, 0.88);
+  overflow: hidden;
+  color: #e2e8f0;
+}
+
+.savemgr-dialog {
+  width: min(680px, 96vw);
+  border-color: rgba(56, 189, 248, 0.38);
+}
+
+.ambitions-body,
+.savemgr-body {
+  padding: 14px 18px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ambitions-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.85);
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  font-size: 12px;
+  color: #cbd5e1;
+}
+
+.ambitions-summary strong {
+  color: #facc15;
+}
+
+.ambitions-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 12px;
+}
+
+.ambition-card {
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.84);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ambition-card.is-achieved {
+  border-color: rgba(250, 204, 21, 0.72);
+  background: rgba(30, 41, 59, 0.92);
+}
+
+.ambition-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ambition-sub {
+  font-size: 11px;
+  color: #94a3b8;
+  margin-top: 2px;
+}
+
+.ambition-badge {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(56, 189, 248, 0.16);
+  color: #7dd3fc;
+  white-space: nowrap;
+}
+
+.ambition-badge.is-done {
+  background: rgba(250, 204, 21, 0.22);
+  color: #fde047;
+}
+
+.ambition-bar-track {
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.2);
+  overflow: hidden;
+}
+
+.ambition-bar-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #38bdf8, #facc15);
+}
+
+.ambition-metric {
+  font-size: 12px;
+  color: #f1f5f9;
+}
+
+.ambition-hint {
+  font-size: 11px;
+  color: #7dd3fc;
+  line-height: 1.4;
+}
+
+.ambition-celebrate {
+  position: fixed;
+  inset: 0;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(2, 6, 23, 0.82);
+  backdrop-filter: blur(8px);
+  z-index: 55;
+  pointer-events: auto;
+}
+
+.ambition-celebrate.is-visible {
+  display: flex;
+}
+
+.ambition-celebrate-card {
+  width: min(460px, 94vw);
+  padding: 22px 24px;
+  border-radius: 14px;
+  background: rgba(15, 23, 42, 0.97);
+  border: 1.5px solid rgba(250, 204, 21, 0.8);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.88);
+  text-align: center;
+}
+
+.ambition-record-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+  margin-bottom: 18px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: rgba(2, 6, 23, 0.65);
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  font-size: 12px;
+  text-align: left;
+}
+
+.ambition-record-grid > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  color: #94a3b8;
+}
+
+.ambition-record-grid strong {
+  color: #facc15;
+}
+
+.ambition-celebrate-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+}
+
+.savemgr-section {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.82);
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.savemgr-section h3 {
+  margin: 0;
+  font-size: 13px;
+  color: #38bdf8;
+}
+
+.savemgr-btn-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.savemgr-file-label {
+  display: inline-flex;
+  align-items: center;
+}
+
+.savemgr-textarea {
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  background: rgba(2, 6, 23, 0.85);
+  color: #e2e8f0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  resize: vertical;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.savemgr-status {
+  font-size: 12px;
+  min-height: 16px;
+}
+
+.savemgr-status.is-error {
+  color: #f87171;
+}
+
+.savemgr-status.is-ok {
+  color: #4ade80;
+}
+
+.savemgr-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 8px;
+  background: rgba(21, 128, 61, 0.16);
+  border: 1px solid rgba(74, 222, 128, 0.45);
+}
+
+.savemgr-preview-info {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  font-size: 12px;
+  color: #cbd5e1;
+}
+
+.savemgr-preview-info strong {
+  color: #fef08a;
+}
+
+.savemgr-section.is-danger-zone {
+  border-color: rgba(248, 113, 113, 0.3);
+}
+
+.savemgr-danger-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  color: #fca5a5;
+}

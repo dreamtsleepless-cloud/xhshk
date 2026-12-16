@@ -17,8 +17,9 @@ describe('diplomacy and station capture', () => {
     let postCaptureMedkitPrice = 0;
 
     for (let i = 0; i < 500; i++) {
-      const prevFort = world.stations.find((s) => s.id === 'station_red_star_fort')!;
-      const prevScrapPrice = getCommodityPrice(prevFort, 'scrap_metal').unitPrice;
+      const prevScrapPrices = new Map(
+        world.stations.map((s) => [s.id, getCommodityPrice(s, 'scrap_metal').unitPrice]),
+      );
       world = tickWorld(world, 2);
 
       const convoys = world.sim.fleets.filter((f) => f.role === 'convoy');
@@ -34,7 +35,7 @@ describe('diplomacy and station capture', () => {
           const capturedSt = world.stations.find((s) => s.id === ev.stationId)!;
           expect(capturedSt.factionId).toBe(ev.newFactionId);
           expect(capturedSt.factionId).not.toBe(ev.oldFactionId);
-          preCaptureScrapPrice = prevScrapPrice;
+          preCaptureScrapPrice = prevScrapPrices.get(ev.stationId) ?? 0;
           postCaptureScrapPrice = getCommodityPrice(capturedSt, 'scrap_metal').unitPrice;
           postCaptureMedkitPrice = getCommodityPrice(capturedSt, 'medkit').unitPrice;
         }

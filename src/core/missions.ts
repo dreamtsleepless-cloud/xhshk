@@ -15,8 +15,8 @@ export const MISSION_BOARD_REFRESH_SEC = 180;
 export const BOSS_ZONE = {
   id: 'lost_graveyard',
   name: '失落星冢',
-  x: -2300,
-  y: 1500,
+  x: -3200,
+  y: 2200,
   radius: 520,
   bossBlueprintId: 'boss_dreadnought',
   bossName: '深渊巨鲸号·海盗母舰',
@@ -50,6 +50,8 @@ function clonePlayer(p: PlayerState): PlayerState {
     moduleWarehouse: { ...p.moduleWarehouse }, reputation: { ...p.reputation },
     ...(p.wingmen ? { wingmen: p.wingmen.map((w) => ({ ...w, shipCells: w.shipCells.map((c) => ({ ...c })) })) } : {}),
     ...(p.activeMissions ? { activeMissions: p.activeMissions.map(cloneActive) } : {}),
+    ...(p.tradeCharterStationIds ? { tradeCharterStationIds: [...p.tradeCharterStationIds] } : {}),
+    ...(p.achievedAmbitions ? { achievedAmbitions: [...p.achievedAmbitions] } : {}),
   };
 }
 

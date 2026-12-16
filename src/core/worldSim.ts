@@ -1,11 +1,11 @@
 import { addWarExhaustion, normalizeDiplomacyMatrix, setSymmetricRelation, stepDiplomacy, syncStandingMap } from './diplomacy';
-import { createInitialStations, getFactions } from './economy';
+import { createInitialStations, getAllStationConfigs, getFactions, migrateStationList } from './economy';
 import { ensureStationMissionBoard } from './missions';
 import { createShipFromBlueprint } from './shipGrid';
 import { ensureStationHirePool } from './tavern';
 import type { DiplomacyStanding, FleetShipState, StationState, WorldFleet, WorldSimEvent, WorldSimState, WorldState } from './types';
 
-export const MAX_CONVOYS = 4;
+export const MAX_CONVOYS = 6;
 export const MAX_INVASIONS = 2;
 export const SURPLUS_DISPATCH_RATIO = 1.3;
 export const SHORTAGE_TARGET_RATIO = 0.75;
@@ -25,6 +25,7 @@ function cloneStation(st: StationState): StationState {
     ...st, inventory: { ...st.inventory }, targetInventory: { ...st.targetInventory },
     ...(st.produces ? { produces: { ...st.produces } } : {}),
     ...(st.consumes ? { consumes: { ...st.consumes } } : {}),
+    ...(st.shopModules ? { shopModules: [...st.shopModules] } : {}),
     ...(st.productionBuffer ? { productionBuffer: { ...st.productionBuffer } } : {}),
     ...(st.hirePool ? { hirePool: st.hirePool.map((c) => ({ ...c })) } : {}),
     ...(st.missionBoard ? { missionBoard: st.missionBoard.map((m) => ({ ...m, reward: { ...m.reward } })) } : {}),
@@ -48,14 +49,17 @@ function computeSupplyRatio(
 }
 
 export function normalizeStationEconomy(station: StationState): StationState {
-  const factions = getFactions();
-  const cfg = (factions.find((f) => f.station.id === station.id) ?? factions.find((f) => f.id === station.factionId))?.station;
+  const allConfigs = getAllStationConfigs();
+  const matched = allConfigs.find((e) => e.config.id === station.id) ?? allConfigs.find((e) => e.factionId === station.factionId);
+  const cfg = matched?.config;
   const produces = { ...(station.produces ?? cfg?.produces ?? {}) };
   const consumes = { ...(station.consumes ?? cfg?.consumes ?? {}) };
   const maxGarrison = Math.max(1, station.maxGarrison ?? cfg?.maxGarrison ?? 100);
   const garrisonStrength = Math.max(0, Math.min(maxGarrison, station.garrisonStrength ?? cfg?.initialGarrison ?? maxGarrison));
   return ensureStationHirePool({
     ...cloneStation(station),
+    stationType: station.stationType ?? cfg?.stationType ?? 'capital',
+    ...(station.shopModules ?? cfg?.shopModules ? { shopModules: [...(station.shopModules ?? cfg?.shopModules ?? [])] } : {}),
     produces,
     consumes,
     maxGarrison,
@@ -77,7 +81,12 @@ export function createInitialWorldState(stations?: readonly StationState[], save
   const diplomacyMatrix = normalizeDiplomacyMatrix(savedSim?.diplomacyMatrix, savedSim?.diplomacy);
   const standings = syncStandingMap(diplomacyMatrix);
   const simTime = savedSim?.simTimeSec ?? 0;
-  const baseStations = (stations ?? createInitialStations()).map(normalizeStationEconomy);
+  const canonicalIds = new Set(getAllStationConfigs().map((e) => e.config.id));
+  const rawStations =
+    stations && stations.some((s) => canonicalIds.has(s.id))
+      ? migrateStationList(stations)
+      : stations ?? createInitialStations();
+  const baseStations = rawStations.map(normalizeStationEconomy);
   const normalizedStations = baseStations.map((st) => ensureStationMissionBoard(st, baseStations, standings, simTime));
   const sim: WorldSimState = savedSim
     ? {

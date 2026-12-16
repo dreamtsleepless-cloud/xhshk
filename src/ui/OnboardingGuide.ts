@@ -12,7 +12,7 @@ const STEP_LABELS: readonly [string, string, string, string] = [
   '1. 击毁 1 艘海盗并靠近吸取残骸',
   '2. 按 F 停靠空间站，在工坊装上 1 个模块',
   '3. 按 M 看星图，接 1 个悬赏或雇 1 架僚机',
-  '4. 武装舰队前往失落星冢挑战海盗旗舰',
+  '4. 查看【星域霸业】选择你的星际道路',
 ];
 
 export class OnboardingGuide {
@@ -100,6 +100,8 @@ export class OnboardingGuide {
         this.sawContractOrWingman = true;
         if (this.sawStarMap) this.markStep(2);
       }),
+      eventBus.on('ambitions:viewed', () => this.markStep(3)),
+      eventBus.on('ambition:achieved', () => this.markStep(3)),
       eventBus.on('boss:defeated', () => this.markStep(3)),
     );
 

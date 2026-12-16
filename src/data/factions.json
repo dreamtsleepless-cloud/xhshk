@@ -9,11 +9,13 @@
     "shopModules": ["hull_scrap", "thruster_ion", "weapon_pulse", "cargo_pod", "reactor_mini", "ram_prow", "repair_bay"],
     "station": {
       "id": "station_miners_outpost",
-      "name": "铁锈采矿站",
+      "name": "铁锈主港",
       "x": -1400,
       "y": -900,
-      "maxGarrison": 100,
-      "initialGarrison": 80,
+      "stationType": "capital",
+      "shopModules": ["hull_scrap", "thruster_ion", "weapon_pulse", "cargo_pod", "reactor_mini", "repair_bay"],
+      "maxGarrison": 120,
+      "initialGarrison": 100,
       "produces": {
         "scrap_metal": 0.45,
         "fuel_cell": 0.28
@@ -36,7 +38,73 @@
         "pulse_chip": 8,
         "contraband_powder": 15
       }
-    }
+    },
+    "stations": [
+      {
+        "id": "station_miners_industry",
+        "name": "碎星采矿场",
+        "x": -2750,
+        "y": -350,
+        "stationType": "industry",
+        "shopModules": ["hull_scrap", "thruster_ion", "cargo_pod", "reactor_mini"],
+        "maxGarrison": 85,
+        "initialGarrison": 70,
+        "produces": {
+          "scrap_metal": 0.58,
+          "fuel_cell": 0.34
+        },
+        "consumes": {
+          "medkit": 0.18,
+          "pulse_chip": 0.14
+        },
+        "targetInventory": {
+          "scrap_metal": 90,
+          "fuel_cell": 60,
+          "medkit": 28,
+          "pulse_chip": 24,
+          "contraband_powder": 12
+        },
+        "initialInventory": {
+          "scrap_metal": 165,
+          "fuel_cell": 100,
+          "medkit": 8,
+          "pulse_chip": 6,
+          "contraband_powder": 10
+        }
+      },
+      {
+        "id": "station_miners_frontier",
+        "name": "重锤军工前哨",
+        "x": -1100,
+        "y": -2850,
+        "stationType": "outpost",
+        "shopModules": ["hull_scrap", "thruster_ion", "weapon_pulse", "reactor_mini", "ram_prow", "repair_bay"],
+        "maxGarrison": 115,
+        "initialGarrison": 95,
+        "produces": {
+          "scrap_metal": 0.25
+        },
+        "consumes": {
+          "medkit": 0.18,
+          "pulse_chip": 0.18,
+          "contraband_powder": 0.12
+        },
+        "targetInventory": {
+          "scrap_metal": 55,
+          "fuel_cell": 45,
+          "medkit": 36,
+          "pulse_chip": 36,
+          "contraband_powder": 28
+        },
+        "initialInventory": {
+          "scrap_metal": 62,
+          "fuel_cell": 25,
+          "medkit": 14,
+          "pulse_chip": 10,
+          "contraband_powder": 8
+        }
+      }
+    ]
   },
   {
     "id": "star_guild",
@@ -51,6 +119,8 @@
       "name": "天秤商贸港",
       "x": 1500,
       "y": -600,
+      "stationType": "capital",
+      "shopModules": ["hull_scrap", "thruster_ion", "weapon_pulse", "cargo_pod", "reactor_mini", "repair_bay"],
       "maxGarrison": 120,
       "initialGarrison": 100,
       "produces": {
@@ -76,7 +146,73 @@
         "pulse_chip": 72,
         "contraband_powder": 3
       }
-    }
+    },
+    "stations": [
+      {
+        "id": "station_guild_industry",
+        "name": "蓝晶精炼站",
+        "x": 2650,
+        "y": -1650,
+        "stationType": "industry",
+        "shopModules": ["hull_scrap", "thruster_ion", "cargo_pod", "reactor_mini"],
+        "maxGarrison": 85,
+        "initialGarrison": 70,
+        "produces": {
+          "scrap_metal": 0.42,
+          "fuel_cell": 0.36
+        },
+        "consumes": {
+          "medkit": 0.16,
+          "pulse_chip": 0.14
+        },
+        "targetInventory": {
+          "scrap_metal": 75,
+          "fuel_cell": 65,
+          "medkit": 30,
+          "pulse_chip": 28,
+          "contraband_powder": 10
+        },
+        "initialInventory": {
+          "scrap_metal": 128,
+          "fuel_cell": 108,
+          "medkit": 10,
+          "pulse_chip": 10,
+          "contraband_powder": 8
+        }
+      },
+      {
+        "id": "station_guild_frontier",
+        "name": "天穹军工前哨",
+        "x": 3100,
+        "y": 700,
+        "stationType": "outpost",
+        "shopModules": ["hull_scrap", "thruster_ion", "weapon_pulse", "reactor_mini", "shield_gen", "drone_bay", "repair_bay"],
+        "maxGarrison": 115,
+        "initialGarrison": 95,
+        "produces": {
+          "pulse_chip": 0.22
+        },
+        "consumes": {
+          "fuel_cell": 0.2,
+          "contraband_powder": 0.14,
+          "medkit": 0.12
+        },
+        "targetInventory": {
+          "scrap_metal": 45,
+          "fuel_cell": 50,
+          "medkit": 34,
+          "pulse_chip": 40,
+          "contraband_powder": 26
+        },
+        "initialInventory": {
+          "scrap_metal": 42,
+          "fuel_cell": 18,
+          "medkit": 14,
+          "pulse_chip": 65,
+          "contraband_powder": 6
+        }
+      }
+    ]
   },
   {
     "id": "red_star_mercs",
@@ -91,6 +227,8 @@
       "name": "赤星武装堡垒",
       "x": 200,
       "y": 1400,
+      "stationType": "capital",
+      "shopModules": ["hull_scrap", "thruster_ion", "weapon_pulse", "cargo_pod", "reactor_mini", "ram_prow"],
       "maxGarrison": 140,
       "initialGarrison": 120,
       "produces": {
@@ -114,6 +252,72 @@
         "pulse_chip": 28,
         "contraband_powder": 75
       }
-    }
+    },
+    "stations": [
+      {
+        "id": "station_red_star_industry",
+        "name": "熔炉采矿站",
+        "x": 1850,
+        "y": 2450,
+        "stationType": "industry",
+        "shopModules": ["hull_scrap", "thruster_ion", "cargo_pod", "reactor_mini"],
+        "maxGarrison": 90,
+        "initialGarrison": 75,
+        "produces": {
+          "scrap_metal": 0.48,
+          "fuel_cell": 0.3
+        },
+        "consumes": {
+          "medkit": 0.16,
+          "pulse_chip": 0.14
+        },
+        "targetInventory": {
+          "scrap_metal": 80,
+          "fuel_cell": 55,
+          "medkit": 30,
+          "pulse_chip": 25,
+          "contraband_powder": 15
+        },
+        "initialInventory": {
+          "scrap_metal": 135,
+          "fuel_cell": 90,
+          "medkit": 9,
+          "pulse_chip": 8,
+          "contraband_powder": 16
+        }
+      },
+      {
+        "id": "station_red_star_frontier",
+        "name": "血刃军工前哨",
+        "x": -1350,
+        "y": 2800,
+        "stationType": "outpost",
+        "shopModules": ["hull_scrap", "thruster_ion", "weapon_pulse", "reactor_mini", "weapon_scatter", "weapon_railgun", "ram_prow"],
+        "maxGarrison": 125,
+        "initialGarrison": 105,
+        "produces": {
+          "contraband_powder": 0.24
+        },
+        "consumes": {
+          "pulse_chip": 0.18,
+          "medkit": 0.16,
+          "fuel_cell": 0.16
+        },
+        "targetInventory": {
+          "scrap_metal": 40,
+          "fuel_cell": 45,
+          "medkit": 35,
+          "pulse_chip": 38,
+          "contraband_powder": 36
+        },
+        "initialInventory": {
+          "scrap_metal": 38,
+          "fuel_cell": 16,
+          "medkit": 11,
+          "pulse_chip": 10,
+          "contraband_powder": 66
+        }
+      }
+    ]
   }
 ]

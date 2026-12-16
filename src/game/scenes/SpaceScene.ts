@@ -1,10 +1,14 @@
 import Phaser from 'phaser';
+import { captureStationForPlayer, evaluateAmbitions, grantStargateKey, recordAchievedAmbitions } from '../../core/ambitions';
 import { isHostilePair } from '../../core/diplomacy';
-import { getUsedCargoVolume } from '../../core/economy';
+import { getUsedCargoVolume, migrateStationList } from '../../core/economy';
 import { eventBus } from '../../core/eventBus';
+import { PLAYER_BASE_COORDS, PLAYER_BASE_FACTION_ID } from '../../core/playerBase';
+import { getAirspaceStatus, getRiskRing } from '../../core/sectorZones';
 import { createShipFromBlueprint, getModuleDef } from '../../core/shipGrid';
 import { clearGameState, loadGameState, saveGameState } from '../../core/storage';
-import type { DockHint, PlayerState, StationBeacon, StationState } from '../../core/types';
+import type { DockHint, DockKind, PlayerBaseState, PlayerState, SavedGameData, StationBeacon, StationState } from '../../core/types';
+import { resolvePlayerHullTier } from '../../core/workshop';
 import { WORLD_TICK_INTERVAL_MS, applyWorldTickEvent } from '../../core/worldEvents';
 import { FleetDirector } from '../FleetDirector';
 import { generateProceduralAssets } from '../ProceduralAssets';
@@ -15,7 +19,10 @@ import { CombatManager } from '../managers/CombatManager';
 import { DroneManager } from '../managers/DroneManager';
 import { EncounterDirector } from '../managers/EncounterDirector';
 import { PirateManager } from '../managers/PirateManager';
+import { PlayerBaseDirector } from '../managers/PlayerBaseDirector';
+import { PoiDirector } from '../managers/PoiDirector';
 import { SalvageManager } from '../managers/SalvageManager';
+import { StationDefenseManager } from '../managers/StationDefenseManager';
 import { WingmanBrain } from '../managers/WingmanBrain';
 import { WorldBackdrop } from '../managers/WorldBackdrop';
 
@@ -36,6 +43,9 @@ export class SpaceScene extends Phaser.Scene {
   private encounterDirector!: EncounterDirector;
   private pirateManager!: PirateManager;
   private salvageManager!: SalvageManager;
+  private stationDefense!: StationDefenseManager;
+  private poiDirector!: PoiDirector;
+  private playerBaseDirector!: PlayerBaseDirector;
   private fleetDirector!: FleetDirector;
   private wingmanBrain!: WingmanBrain;
 
@@ -51,6 +61,8 @@ export class SpaceScene extends Phaser.Scene {
   private undockBufferSec = 0;
   private touchInput = { joyActive: false, dx: 0, dy: 0, magnitude: 0, firing: false, autoAim: false, braking: false };
   private worldTickElapsedMs = 0;
+  private ambitionTickSec = 0;
+  private lastCapturePromptId: string | null = null;
   private unsubscribers: Array<() => void> = [];
 
   constructor() {
@@ -73,7 +85,8 @@ export class SpaceScene extends Phaser.Scene {
     const saved = this.ignoreSave ? null : loadGameState();
     this.backdrop = new WorldBackdrop(this, MIN_ZOOM);
 
-    const stations = createStationVisuals(this, saved?.stations);
+    const initialStations = saved?.stations ? migrateStationList(saved.stations) : undefined;
+    const stations = createStationVisuals(this, initialStations);
     this.stationVisuals = stations.visuals;
     this.stationBeacons = stations.beacons;
 
@@ -85,28 +98,73 @@ export class SpaceScene extends Phaser.Scene {
     this.droneManager = new DroneManager(this);
     this.encounterDirector = new EncounterDirector(this);
     this.salvageManager = new SalvageManager(this);
+    this.stationDefense = new StationDefenseManager(this);
     this.pirateManager = new PirateManager(this);
-    this.pirateManager.spawnInitialWave(this.playerShip.x, this.playerShip.y);
-    this.fleetDirector = new FleetDirector(this, this.stationVisuals.map((v) => v.state), saved?.worldSim);
+    const stationList = this.stationVisuals.map((v) => v.state);
+    this.pirateManager.spawnInitialWave(this.playerShip.x, this.playerShip.y, stationList);
+    this.playerBaseDirector = new PlayerBaseDirector(this, saved?.playerBase);
+    this.poiDirector = new PoiDirector(this, stationList, PLAYER_BASE_COORDS, saved?.pois);
+    this.fleetDirector = new FleetDirector(this, stationList, saved?.worldSim);
     this.wingmanBrain = new WingmanBrain(this);
     this.wingmanBrain.syncFromPlayerState(this.playerState, this.playerShip);
 
     this.setupCameraAndInput();
     this.bindEvents();
+    this.checkAmbitions();
     eventBus.emit('session:started', { isNewSave: !saved, bossDefeated: Boolean(this.playerState.bossDefeated) });
     if (this.respawnInvulnSec > 0) this.playerShip.grantInvulnerability(this.respawnInvulnSec);
     if (saved) eventBus.emit('ui:toast', { message: this.respawnInvulnSec > 0 ? '已读取上次存档 · 获得 3 秒护盾保护' : '已读取上次空间站停靠存档', level: 'info' });
   }
 
+  private cloneIncomingPlayerState(playerState: PlayerState): PlayerState {
+    return {
+      ...playerState,
+      shipCells: playerState.shipCells.map((c) => ({ ...c })),
+      cargo: { ...playerState.cargo },
+      moduleWarehouse: { ...playerState.moduleWarehouse },
+      reputation: { ...playerState.reputation },
+      ...(playerState.wingmen ? { wingmen: playerState.wingmen.map((w) => ({ ...w, shipCells: w.shipCells.map((c) => ({ ...c })) })) } : {}),
+      ...(playerState.activeMissions ? { activeMissions: playerState.activeMissions.map((m) => ({ ...m, reward: { ...m.reward } })) } : {}),
+      ...(playerState.tradeCharterStationIds ? { tradeCharterStationIds: [...playerState.tradeCharterStationIds] } : {}),
+      ...(playerState.achievedAmbitions ? { achievedAmbitions: [...playerState.achievedAmbitions] } : {}),
+    };
+  }
+
+  private buildSaveSnapshot(): SavedGameData {
+    const snapshot = this.fleetDirector.getSaveSnapshot();
+    return {
+      version: 1,
+      savedAt: Date.now(),
+      lastDockedStationName: this.lastDockedStationName,
+      playerState: this.cloneIncomingPlayerState({
+        ...this.playerState,
+        shipCells: this.playerShip && !this.playerShip.isDestroyed() ? this.playerShip.getCells() : this.playerState.shipCells,
+      }),
+      shipPosition: { x: this.playerShip.x, y: this.playerShip.y },
+      stations: snapshot.stations,
+      worldSim: snapshot.worldSim,
+      pois: this.poiDirector.getPois(),
+      playerBase: this.playerBaseDirector.getBaseState(),
+    };
+  }
+
+  private checkAmbitions(): void {
+    const stationStates = this.stationVisuals.map((v) => v.state);
+    const baseState = this.playerBaseDirector.getBaseState();
+    const res = evaluateAmbitions(this.playerState, stationStates, baseState);
+    if (res.newlyAchieved.length > 0) {
+      this.playerState = recordAchievedAmbitions(this.playerState, res.newlyAchieved.map((a) => a.id));
+      for (const ambition of res.newlyAchieved) {
+        eventBus.emit('ambition:achieved', { ambition, snapshot: res.snapshot });
+      }
+    }
+    eventBus.emit('ambitions:update', res.snapshot);
+  }
+
   private bindEvents(): void {
     this.unsubscribers = [
       eventBus.on('dock:state-sync', ({ stationState, playerState }) => {
-        this.playerState = {
-          ...playerState, shipCells: playerState.shipCells.map((c) => ({ ...c })), cargo: { ...playerState.cargo },
-          moduleWarehouse: { ...playerState.moduleWarehouse }, reputation: { ...playerState.reputation },
-          ...(playerState.wingmen ? { wingmen: playerState.wingmen.map((w) => ({ ...w, shipCells: w.shipCells.map((c) => ({ ...c })) })) } : {}),
-          ...(playerState.activeMissions ? { activeMissions: playerState.activeMissions.map((m) => ({ ...m, reward: { ...m.reward } })) } : {}),
-        };
+        this.playerState = this.cloneIncomingPlayerState(playerState);
         const target = this.stationVisuals.find((s) => s.state.id === stationState.id);
         if (target) {
           target.state = {
@@ -114,10 +172,19 @@ export class SpaceScene extends Phaser.Scene {
             ...(stationState.hirePool ? { hirePool: stationState.hirePool.map((c) => ({ ...c })) } : {}),
             ...(stationState.missionBoard ? { missionBoard: stationState.missionBoard.map((m) => ({ ...m, reward: { ...m.reward } })) } : {}),
           };
+          syncStationVisualOwnership(target, this.stationBeacons.find((b) => b.id === target.state.id), target.state);
           this.fleetDirector.syncStationState(target.state);
         }
         this.playerShip.setCells(this.playerState.shipCells);
         this.wingmanBrain.syncFromPlayerState(this.playerState, this.playerShip);
+        this.checkAmbitions();
+      }),
+      eventBus.on('base:state-sync', ({ playerBase, playerState }) => {
+        this.playerState = this.cloneIncomingPlayerState(playerState);
+        this.playerBaseDirector.syncBaseState(playerBase);
+        this.playerShip.setCells(this.playerState.shipCells);
+        this.wingmanBrain.syncFromPlayerState(this.playerState, this.playerShip);
+        this.checkAmbitions();
       }),
       eventBus.on('dock:close', () => {
         this.isDocked = false;
@@ -125,17 +192,29 @@ export class SpaceScene extends Phaser.Scene {
         this.undockBufferSec = 2;
         this.playerShip.setCells(this.playerState.shipCells);
         this.wingmanBrain.syncFromPlayerState(this.playerState, this.playerShip);
-        const snapshot = this.fleetDirector.getSaveSnapshot();
-        const savedOk = saveGameState({
-          version: 1,
-          savedAt: Date.now(),
-          lastDockedStationName: this.lastDockedStationName,
-          playerState: this.playerState,
-          shipPosition: { x: this.playerShip.x, y: this.playerShip.y },
-          stations: snapshot.stations,
-          worldSim: snapshot.worldSim,
-        });
+        const savedOk = saveGameState(this.buildSaveSnapshot());
         if (savedOk) eventBus.emit('ui:toast', { message: '已离站并自动保存进度', level: 'info' });
+        this.checkAmbitions();
+      }),
+      eventBus.on('save:snapshot-request', () => {
+        eventBus.emit('save:snapshot-ready', { data: this.buildSaveSnapshot() });
+      }),
+      eventBus.on('station:capture-confirm', ({ stationId }) => {
+        const idx = this.stationVisuals.findIndex((s) => s.state.id === stationId);
+        if (idx === -1) return;
+        const visual = this.stationVisuals[idx];
+        if ((visual.state.garrisonStrength ?? 100) > 0 || visual.state.factionId === PLAYER_BASE_FACTION_ID) return;
+        const captured = captureStationForPlayer(visual.state);
+        syncStationVisualOwnership(visual, this.stationBeacons[idx], captured);
+        this.fleetDirector.syncStationState(captured);
+        this.lastCapturePromptId = null;
+        eventBus.emit('station:capture-prompt', null);
+        eventBus.emit('world:news', {
+          id: `player_cap_${Date.now()}`, stationId: captured.id, stationName: captured.name,
+          title: '空间站易主', headline: `玩家舰队攻克【${captured.name}】，将其正式纳入我方势力版图！`, direction: 'surge',
+        });
+        eventBus.emit('ui:toast', { message: `成功占领【${captured.name}】并划归我方派系！`, level: 'success' });
+        this.checkAmbitions();
       }),
       eventBus.on('wingman:order', ({ order }) => this.wingmanBrain.setOrder(order, this.playerState, this.playerShip)),
       eventBus.on('touch:input', (input) => {
@@ -164,6 +243,9 @@ export class SpaceScene extends Phaser.Scene {
       this.encounterDirector.destroy();
       this.pirateManager.destroy();
       this.salvageManager.destroy();
+      this.stationDefense.destroy();
+      this.poiDirector.destroy();
+      this.playerBaseDirector.destroy();
       this.fleetDirector.destroy();
       this.wingmanBrain.destroy();
       this.playerShip.destroy();
@@ -173,13 +255,22 @@ export class SpaceScene extends Phaser.Scene {
   private createPlayer(saved: ReturnType<typeof loadGameState>): void {
     const starterCells = createShipFromBlueprint('player_starter');
     this.playerState = saved
-      ? saved.playerState
+      ? {
+          ...saved.playerState,
+          hullTier: resolvePlayerHullTier(saved.playerState),
+        }
       : {
           credits: 500,
           shipCells: starterCells,
           cargo: {},
           moduleWarehouse: {},
           reputation: { free_miners: 0, star_guild: 0, red_star_mercs: 0 },
+          hullTier: 1,
+          stargateKeys: 0,
+          tradeCharterStationIds: [],
+          achievedAmbitions: [],
+          playTimeSec: 0,
+          totalKills: 0,
         };
     this.playerShip = new ShipEntity(this, saved?.shipPosition.x ?? 0, saved?.shipPosition.y ?? 0, this.playerState.shipCells, { faction: 'player' });
   }
@@ -209,8 +300,12 @@ export class SpaceScene extends Phaser.Scene {
     });
   }
 
-  private findDockCandidate(): { station: StationState; hint: DockHint } | null {
+  private findDockCandidate(): { station: StationState; hint: DockHint; dockKind: DockKind; playerBase?: PlayerBaseState } | null {
     if (this.isDocked || this.playerShip.isDestroyed()) return null;
+    const baseCand = this.playerBaseDirector.findDockCandidate(this.playerShip);
+    if (baseCand) return { ...baseCand, playerBase: baseCand.base, dockKind: 'player_base' };
+    const bmCand = this.poiDirector.findDockCandidate(this.playerShip);
+    if (bmCand) return { ...bmCand, dockKind: 'black_market' };
     let nearest: StationState | null = null;
     let minDist = DOCK_DISTANCE;
     for (const visual of this.stationVisuals) {
@@ -219,7 +314,7 @@ export class SpaceScene extends Phaser.Scene {
     }
     if (!nearest) return null;
     const canDock = this.playerShip.getSpeed() <= DOCK_MAX_SPEED;
-    return { station: nearest, hint: { stationId: nearest.id, stationName: nearest.name, canDock, speedTooHigh: !canDock } };
+    return { station: nearest, dockKind: 'station', hint: { stationId: nearest.id, stationName: nearest.name, canDock, speedTooHigh: !canDock, dockKind: 'station' } };
   }
 
   override update(time: number, delta: number): void {
@@ -237,6 +332,7 @@ export class SpaceScene extends Phaser.Scene {
       eventBus.emit('dock:open', {
         stationId: dockCandidate.station.id, stationState: dockCandidate.station,
         playerState: this.playerState, simTimeSec: this.fleetDirector.getSimTimeSec(),
+        dockKind: dockCandidate.dockKind, playerBase: dockCandidate.playerBase, poiId: dockCandidate.hint.poiId,
       });
     }
 
@@ -253,6 +349,9 @@ export class SpaceScene extends Phaser.Scene {
     const shield = this.playerShip.getShield();
     const stats = this.playerShip.getStats();
     const warehouseCount = Object.values(this.playerState.moduleWarehouse).reduce((sum, n) => sum + n, 0);
+    const safeBase = this.playerBaseDirector.getSafeZoneStation();
+    const safeStations = safeBase ? [...this.stationVisuals.map((v) => v.state), safeBase] : this.stationVisuals.map((v) => v.state);
+    const airspace = getAirspaceStatus(this.playerShip.x, this.playerShip.y, safeStations);
 
     eventBus.emit('hud:update', {
       credits: this.playerState.credits, stats, usedCargo: getUsedCargoVolume(this.playerState.cargo),
@@ -262,7 +361,8 @@ export class SpaceScene extends Phaser.Scene {
       wingmanCount: this.wingmanBrain.getShips().length, wingmanOrder: this.wingmanBrain.getOrder(),
       shipX: this.playerShip.x, shipY: this.playerShip.y, speed: this.playerShip.getSpeed(), zoom: cam.zoom,
       activeMissions: this.playerState.activeMissions ?? [], simTimeSec: this.fleetDirector.getSimTimeSec(),
-      bossStatus: this.encounterDirector.getBossHudStatus(this.playerState),
+      bossStatus: this.encounterDirector.getBossHudStatus(this.playerState), airspace,
+      hullTier: resolvePlayerHullTier(this.playerState),
       cameraCenterX: cam.scrollX + cam.width * 0.5, cameraCenterY: cam.scrollY + cam.height * 0.5,
       viewportWidth: cam.width, viewportHeight: cam.height, stations: this.stationBeacons, dockHint: dockCandidate?.hint ?? null,
     });
@@ -283,8 +383,14 @@ export class SpaceScene extends Phaser.Scene {
   }
 
   private updateActiveSpace(time: number, delta: number, dtSec: number, cam: Phaser.Cameras.Scene2D.Camera): void {
+    this.playerState.playTimeSec = (this.playerState.playTimeSec ?? 0) + dtSec;
     const worldPoint = cam.getWorldPoint(this.input.activePointer.x, this.input.activePointer.y);
-    const allHostiles = [...this.pirateManager.getShips(), ...this.encounterDirector.getHostileShips()];
+    const allHostiles = [
+      ...this.pirateManager.getShips(),
+      ...this.encounterDirector.getHostileShips(),
+      ...this.poiDirector.getHostileShips(),
+      ...this.playerBaseDirector.getHostileShips(),
+    ];
     if (!this.playerShip.isDestroyed()) {
       const pointer = this.input.activePointer;
       const autoTarget = this.touchInput.autoAim ? this.findAutoAimTarget(allHostiles) : null;
@@ -315,10 +421,19 @@ export class SpaceScene extends Phaser.Scene {
       });
     };
 
-    this.pirateManager.update(dtSec, delta, time, this.playerShip, this.combatManager);
-    this.encounterDirector.update(dtSec, time, this.fleetDirector.getSimTimeSec(), this.playerShip, this.playerState, this.combatManager);
-    this.fleetDirector.update(dtSec, time, this.playerShip, allHostiles, this.combatManager, this.salvageManager, applyStations, this.playerState);
-    const convoyShips = this.fleetDirector.getActiveConvoyShips();
+    const stationStates = this.stationVisuals.map((v) => v.state);
+    const simTimeSec = this.fleetDirector.getSimTimeSec();
+    const safeBase = this.playerBaseDirector.getSafeZoneStation();
+    const defenseStations = safeBase ? [...stationStates, safeBase] : stationStates;
+    this.pirateManager.update(dtSec, delta, time, this.playerShip, this.combatManager, defenseStations);
+    this.encounterDirector.update(dtSec, time, simTimeSec, this.playerShip, this.playerState, this.combatManager);
+    this.poiDirector.update(dtSec, time, simTimeSec, this.playerShip, this.playerState, stationStates, PLAYER_BASE_COORDS, this.combatManager, this.salvageManager);
+    this.playerBaseDirector.update(dtSec, time, this.playerShip, this.playerState, stationStates, this.combatManager);
+    this.fleetDirector.update(
+      dtSec, time, this.playerShip, allHostiles, this.combatManager, this.salvageManager, applyStations, this.playerState,
+      { pois: this.poiDirector.getPois(), playerBase: this.playerBaseDirector.getBaseState() },
+    );
+    const convoyShips = [...this.fleetDirector.getActiveConvoyShips(), ...this.poiDirector.getNeutralShips()];
     const wingmen = this.wingmanBrain.getShips();
     const diplomacy = this.fleetDirector.getDiplomacyStandings();
     const isPairHostile = (a: ShipEntity, b: ShipEntity): boolean => {
@@ -346,33 +461,81 @@ export class SpaceScene extends Phaser.Scene {
       }
     }
 
-    this.wingmanBrain.update(dtSec, time, this.playerShip, this.playerState, worldPoint.x, worldPoint.y, allHostiles, convoyShips, this.combatManager);
-    this.droneManager.update(dtSec, time, [this.playerShip, ...allHostiles, ...convoyShips, ...wingmen], this.combatManager);
-    this.combatManager.update(dtSec, delta, this.playerShip, allHostiles, {
-      onDetachedModule: (x, y, moduleId, vx, vy) => this.salvageManager.spawnModule(x, y, moduleId, vx, vy),
-      onPirateDestroyed: (pirate) => {
+    const combatCallbacks = {
+      onDetachedModule: (x: number, y: number, moduleId: string, vx: number, vy: number) => this.salvageManager.spawnModule(x, y, moduleId, vx, vy),
+      onPirateDestroyed: (pirate: ShipEntity) => {
+        this.playerState.totalKills = (this.playerState.totalKills ?? 0) + 1;
         if (this.encounterDirector.handleHostileDestroyed(pirate, this.playerState, this.salvageManager)) return;
-        this.salvageManager.spawnPirateCoreLoot(pirate.x, pirate.y);
+        if (this.poiDirector.handleShipDestroyed(pirate, this.playerState, this.salvageManager, simTimeSec)) return;
+        if (this.playerBaseDirector.handleHostileDestroyed(pirate, this.salvageManager)) return;
+        const lootTier = this.pirateManager.getPirateLootTier(pirate);
+        this.salvageManager.spawnPirateCoreLoot(pirate.x, pirate.y, lootTier);
+        if (getRiskRing(pirate.x, pirate.y) === 'outer' && Math.random() < 0.65) {
+          const keyRes = grantStargateKey(this.playerState);
+          if (keyRes.granted) {
+            this.playerState.stargateKeys = keyRes.count;
+            eventBus.emit('ui:toast', { message: `从外环精英海盗残骸截获「远古星门密钥」(${keyRes.count}/3)`, level: 'success' });
+          }
+        }
         this.pirateManager.markDestroyed(pirate);
         this.fleetDirector.handlePirateDestroyed(pirate, this.playerState);
         eventBus.emit('pirate:destroyed', { isBoss: false });
         eventBus.emit('ui:toast', { message: '击毁海盗船！残骸已散落太空', level: 'success' });
       },
-      onShipDamaged: (target, attackerFaction) => {
+      onShipDamaged: (target: ShipEntity, attackerFaction: import('../../core/types').CombatFaction) => {
         this.fleetDirector.handleShipDamaged(target, attackerFaction, this.playerState);
         if (attackerFaction === 'player') this.wingmanBrain.recordPlayerHit(target);
       },
-      onConvoyShipDestroyed: (ship) => this.fleetDirector.handleConvoyShipDestroyed(ship, this.salvageManager, this.playerState),
-      onWingmanDestroyed: (ship) => this.wingmanBrain.handleWingmanDestroyed(ship, this.playerState),
+      onConvoyShipDestroyed: (ship: ShipEntity) => {
+        if (this.poiDirector.handleShipDestroyed(ship, this.playerState, this.salvageManager, simTimeSec)) return;
+        this.fleetDirector.handleConvoyShipDestroyed(ship, this.salvageManager, this.playerState);
+      },
+      onWingmanDestroyed: (ship: ShipEntity) => this.wingmanBrain.handleWingmanDestroyed(ship, this.playerState),
       onPlayerDestroyed: () => {
         this.playerState.shipCells = [];
         eventBus.emit('player:destroyed', {
           destroyedPirates: this.pirateManager.getDestroyedCount(), collectedModules: this.salvageManager.getCollectedModuleCount(), credits: this.playerState.credits,
         });
       },
-    }, convoyShips, wingmen, time, isPairHostile);
+    };
+
+    this.wingmanBrain.update(dtSec, time, this.playerShip, this.playerState, worldPoint.x, worldPoint.y, allHostiles, convoyShips, this.combatManager);
+    this.droneManager.update(dtSec, time, [this.playerShip, ...allHostiles, ...convoyShips, ...wingmen], this.combatManager);
+    this.combatManager.update(dtSec, delta, this.playerShip, allHostiles, combatCallbacks, convoyShips, wingmen, time, isPairHostile);
+    this.stationDefense.update(
+      delta, time, defenseStations, [this.playerShip, ...allHostiles, ...convoyShips, ...wingmen],
+      this.combatManager, combatCallbacks, diplomacy, this.playerState.reputation, (id) => this.fleetDirector.isShipAggroPlayer(id),
+    );
+    const besiegedStations = this.stationDefense.resolvePlayerSiege(time, stationStates, this.combatManager, this.playerState);
+    if (besiegedStations) {
+      applyStations(besiegedStations);
+      this.fleetDirector.replaceStations(besiegedStations);
+    }
+
+    const captureCand = !this.playerShip.isDestroyed()
+      ? this.stationVisuals.find(
+          (v) =>
+            v.state.factionId !== PLAYER_BASE_FACTION_ID &&
+            (v.state.garrisonStrength ?? 100) <= 0 &&
+            Math.hypot(v.state.x - this.playerShip.x, v.state.y - this.playerShip.y) <= 460,
+        )
+      : undefined;
+    const nextCapId = captureCand?.state.id ?? null;
+    if (nextCapId !== this.lastCapturePromptId) {
+      this.lastCapturePromptId = nextCapId;
+      eventBus.emit(
+        'station:capture-prompt',
+        captureCand ? { stationId: captureCand.state.id, stationName: captureCand.state.name } : null,
+      );
+    }
 
     this.salvageManager.update(dtSec, time, this.playerShip, this.playerState, this.keys.e.isDown);
+
+    this.ambitionTickSec += dtSec;
+    if (this.ambitionTickSec >= 0.5) {
+      this.ambitionTickSec = 0;
+      this.checkAmbitions();
+    }
 
     this.worldTickElapsedMs += delta;
     if (this.worldTickElapsedMs >= WORLD_TICK_INTERVAL_MS) {

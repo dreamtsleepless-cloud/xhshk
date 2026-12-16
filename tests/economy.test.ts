@@ -46,9 +46,9 @@ describe('economy', () => {
     expect(factions.map((f) => f.name)).toEqual(['自由矿工联盟', '星际商会', '红星佣兵团']);
 
     const stations = createInitialStations();
-    expect(stations).toHaveLength(3);
+    expect(stations).toHaveLength(9);
     const coordKeys = new Set(stations.map((s) => `${s.x},${s.y}`));
-    expect(coordKeys.size).toBe(3);
+    expect(coordKeys.size).toBe(9);
 
     // 验证所有空间站价格都在合法上下限区间内
     for (const station of stations) {
