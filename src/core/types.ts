@@ -109,6 +109,9 @@ export interface PlayerState {
   achievedAmbitions?: AmbitionId[];        // 已达成的终局霸业路线
   playTimeSec?: number;                    // 累计航行时长（秒）
   totalKills?: number;                     // 累计击毁敌舰数
+  savedBlueprints?: SavedBlueprint[];      // 玩家保存的自定义飞船蓝图
+  playerDiplomacy?: Record<string, PlayerFactionDiplomacy>; // 玩家与各派系外交条约与宣战状态
+  activeEventModifiers?: ActiveEventModifier[];             // 生效中的星域事件增益/减益
 }
 
 export interface ModuleStats {
@@ -199,6 +202,13 @@ export interface BlueprintDefinition {
   role: 'player' | 'pirate' | 'convoy' | 'patrol' | 'wingman';
   tier: number;
   cells: BlueprintCell[];
+}
+
+export interface SavedBlueprint {
+  id: string;
+  name: string;
+  cells: BlueprintCell[];
+  createdAt: number;
 }
 
 export type PlacementFailureReason =
@@ -326,6 +336,90 @@ export interface DiplomacyRelation {
   status: DiplomacyStanding;
   warExhaustion: number;
 }
+
+export interface PlayerFactionDiplomacy {
+  status: DiplomacyStanding;
+  truceUntilSec?: number;
+  tradePact?: boolean;
+  militaryAlliance?: boolean;
+  warLosses?: number;
+  lastSupportCallSec?: number;
+}
+
+export type EventModifierKind = 'solar_storm' | 'rare_module_sale' | 'tariff_boom' | 'tariff_blockade';
+
+export interface ActiveEventModifier {
+  id: string;
+  kind: EventModifierKind;
+  label: string;
+  factionId?: string;
+  stationId?: string;
+  expiresAtSec: number;
+  shieldRechargeMultiplier?: number;
+  rareDropMultiplier?: number;
+  moduleDiscount?: number;
+  priceMultiplier?: number;
+}
+
+export type NarrativeEventCategory = 'faction' | 'encounter';
+export type EventTriggerContext = 'space' | 'dock' | 'any';
+
+export interface EventEffectSpec {
+  creditsDelta?: number;
+  reputationDelta?: Record<string, number>;
+  npcRelationDelta?: { factionA: string; factionB: string; delta: number };
+  grantModuleId?: string;
+  grantCommodity?: { commodityId: string; quantity: number };
+  removeCommodity?: { commodityId: string; quantity: number };
+  spawnPirateAmbush?: number;
+  spawnWingmanBlueprintId?: string;
+  modifier?: {
+    kind: EventModifierKind;
+    label: string;
+    factionId?: string;
+    durationSec: number;
+    shieldRechargeMultiplier?: number;
+    rareDropMultiplier?: number;
+    moduleDiscount?: number;
+    priceMultiplier?: number;
+  };
+  headline: string;
+  outcomeText: string;
+}
+
+export interface NarrativeEventOption {
+  id: string;
+  label: string;
+  hint: string;
+  requireCredits?: number;
+  requireCommodity?: { commodityId: string; quantity: number };
+  requireHullNotFullWingmen?: boolean;
+  effect: EventEffectSpec;
+  riskChance?: number;
+  riskEffect?: EventEffectSpec;
+}
+
+export interface NarrativeEventDefinition {
+  id: string;
+  category: NarrativeEventCategory;
+  trigger: EventTriggerContext;
+  weight: number;
+  title: string;
+  sender: string;
+  description: string;
+  requireContraband?: boolean;
+  options: NarrativeEventOption[];
+}
+
+export type PlayerDiplomacyActionPayload =
+  | { action: 'declare_war'; factionId: string }
+  | { action: 'negotiate_peace'; factionId: string }
+  | { action: 'donate_credits'; factionId: string }
+  | { action: 'donate_commodity'; factionId: string; commodityId?: string }
+  | { action: 'sign_trade_pact'; factionId: string }
+  | { action: 'form_alliance'; factionId: string }
+  | { action: 'call_support'; factionId: string }
+  | { action: 'instigate'; factionA: string; factionB: string };
 
 export interface FleetShipState {
   id: string;
@@ -539,6 +633,11 @@ export interface StarMapSnapshot {
   bossZone?: BossZoneInfo;
   pois?: PoiState[];
   playerBase?: PlayerBaseState;
+  playerDiplomacy?: Record<string, PlayerFactionDiplomacy>;
+  playerCredits?: number;
+  playerCargo?: Record<string, number>;
+  simTimeSec?: number;
+  activeEventModifiers?: ActiveEventModifier[];
 }
 
 export interface WorldState {
@@ -668,4 +767,18 @@ export interface GameEventMap {
   'save:snapshot-ready': { data: SavedGameData };
   'station:capture-prompt': { stationId: string; stationName: string } | null;
   'station:capture-confirm': { stationId: string };
+  'diplomacy:action': PlayerDiplomacyActionPayload;
+  'dock:diplomacy-sync': {
+    playerState: PlayerState;
+    diplomacyMatrix: Record<string, Record<string, DiplomacyRelation>>;
+    simTimeSec: number;
+  };
+  'narrative-event:open': { event: NarrativeEventDefinition; playerState: PlayerState };
+  'narrative-event:choose': { eventId: string; optionId: string };
+  'narrative-event:scan-request': undefined;
+  'input:mode-changed': { mode: 'keyboard' | 'gamepad' | 'touch' | 'mouse'; autoAim: boolean };
+  'autoaim:toggle': { enabled?: boolean };
+  'graphics:quality-changed': { quality: 'high' | 'lite' | 'off' };
+  'modal:close-active': undefined;
+  'modal:tab-step': { delta: -1 | 1 };
 }

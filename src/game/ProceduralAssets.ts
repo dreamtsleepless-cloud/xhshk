@@ -21,6 +21,9 @@ export const ASSET_KEYS = {
   salvageCrate: 'fx_salvage_crate',
   salvageCredit: 'fx_salvage_credit',
   beaconDot: 'fx_beacon_dot',
+  abyssSilhouette: 'bg_abyss_silhouette',
+  shieldDomeHighlight: 'fx_shield_dome_hi',
+  asteroidRock: 'fx_asteroid_rock',
 } as const;
 
 export function getModuleTextureKey(moduleId: string): string {
@@ -410,6 +413,78 @@ function generateStarfieldLayers(scene: Phaser.Scene): void {
   }
 }
 
+function generate25DExtraAssets(scene: Phaser.Scene): void {
+  if (!scene.textures.exists(ASSET_KEYS.abyssSilhouette)) {
+    const tex = scene.textures.createCanvas(ASSET_KEYS.abyssSilhouette, 512, 512);
+    if (tex) {
+      const ctx = tex.getContext();
+      const rng = createRng(909);
+      ctx.clearRect(0, 0, 512, 512);
+      for (let i = 0; i < 6; i++) {
+        const x = rng() * 512;
+        const y = rng() * 512;
+        const w = 90 + rng() * 140;
+        const h = 14 + rng() * 24;
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate((rng() - 0.5) * 0.6);
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.34)';
+        ctx.fillRect(-w * 0.5, -h * 0.5, w, h);
+        ctx.fillStyle = 'rgba(30, 58, 138, 0.14)';
+        ctx.fillRect(-w * 0.4, -h * 0.2, w * 0.8, 3);
+        ctx.restore();
+      }
+      tex.refresh();
+    }
+  }
+
+  if (!scene.textures.exists(ASSET_KEYS.shieldDomeHighlight)) {
+    const tex = scene.textures.createCanvas(ASSET_KEYS.shieldDomeHighlight, 128, 128);
+    if (tex) {
+      const ctx = tex.getContext();
+      const grad = ctx.createRadialGradient(44, 40, 4, 52, 48, 44);
+      grad.addColorStop(0, 'rgba(224, 242, 254, 0.58)');
+      grad.addColorStop(0.55, 'rgba(56, 189, 248, 0.18)');
+      grad.addColorStop(1, 'rgba(56, 189, 248, 0)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(64, 64, 58, 0, Math.PI * 2);
+      ctx.fill();
+      tex.refresh();
+    }
+  }
+
+  if (!scene.textures.exists(ASSET_KEYS.asteroidRock)) {
+    const tex = scene.textures.createCanvas(ASSET_KEYS.asteroidRock, 64, 64);
+    if (tex) {
+      const ctx = tex.getContext();
+      const cx = 32;
+      const cy = 32;
+      ctx.beginPath();
+      const pts: Array<[number, number]> = [[0, -24], [18, -16], [25, 2], [16, 20], [-4, 25], [-21, 14], [-23, -8], [-12, -21]];
+      pts.forEach(([px, py], idx) => (idx === 0 ? ctx.moveTo(cx + px, cy + py) : ctx.lineTo(cx + px, cy + py)));
+      ctx.closePath();
+      const g = ctx.createLinearGradient(10, 8, 54, 56);
+      g.addColorStop(0, '#475569');
+      g.addColorStop(0.55, '#1e293b');
+      g.addColorStop(1, '#0f172a');
+      ctx.fillStyle = g;
+      ctx.fill();
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+      ctx.fillStyle = '#22d3ee';
+      ctx.beginPath();
+      ctx.moveTo(cx - 5, cy - 8);
+      ctx.lineTo(cx + 9, cy - 2);
+      ctx.lineTo(cx - 1, cy + 10);
+      ctx.closePath();
+      ctx.fill();
+      tex.refresh();
+    }
+  }
+}
+
 export function generateProceduralAssets(scene: Phaser.Scene): void {
   // 预烘焙常用玩家/海盗默认模块纹理，其余按需懒缓存
   for (const def of getModuleCatalog()) {
@@ -419,4 +494,5 @@ export function generateProceduralAssets(scene: Phaser.Scene): void {
   generateEffectTextures(scene);
   generateNebulaClouds(scene);
   generateStarfieldLayers(scene);
+  generate25DExtraAssets(scene);
 }

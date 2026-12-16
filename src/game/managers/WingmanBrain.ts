@@ -88,6 +88,8 @@ export class WingmanBrain {
     pirates: readonly ShipEntity[],
     convoyShips: readonly ShipEntity[],
     combat: CombatManager,
+    isHostileToPlayer?: (ship: ShipEntity) => boolean,
+    lockedTarget?: ShipEntity | null,
   ): void {
     this.syncFromPlayerState(playerState, playerShip);
     const roster = playerState.wingmen ?? [];
@@ -103,14 +105,19 @@ export class WingmanBrain {
     }
 
     const updatedRoster = playerState.wingmen ?? [];
-    const enemies = [...pirates, ...convoyShips.filter((c) => c.isDestroyed() === false && this.isHostileTarget(c, pirates))];
+    const hostileFn = isHostileToPlayer ?? ((c: ShipEntity) => this.isHostileTarget(c, pirates));
+    if (this.lastPlayerHitTarget && !hostileFn(this.lastPlayerHitTarget)) {
+      this.lastPlayerHitTarget = null;
+    }
+    const enemies = [...pirates, ...convoyShips.filter((c) => !c.isDestroyed() && hostileFn(c))];
     const livingRuntimes = updatedRoster
       .map((wm, idx) => ({ wm, idx, rt: this.active.get(wm.id) }))
       .filter((item): item is { wm: WingmanState; idx: number; rt: WingmanRuntime } => Boolean(item.rt && !item.rt.entity.isDestroyed()));
 
+    const focusTarget = lockedTarget && !lockedTarget.isDestroyed() && hostileFn(lockedTarget) ? lockedTarget : null;
     for (const { wm, idx, rt } of livingRuntimes) {
       this.applyAntiClumpSeparation(rt.entity, playerShip, livingRuntimes.map((l) => l.rt.entity), dtSec);
-      this.steerWingman(rt, wm, idx, livingRuntimes.length, dtSec, nowMs, playerShip, aimWorldX, aimWorldY, enemies, combat);
+      this.steerWingman(rt, wm, idx, livingRuntimes.length, dtSec, nowMs, playerShip, aimWorldX, aimWorldY, enemies, combat, focusTarget);
       wm.shipCells = rt.entity.getCells();
     }
   }
@@ -163,9 +170,13 @@ export class WingmanBrain {
     aimWorldX: number,
     aimWorldY: number,
     enemies: readonly ShipEntity[],
+    focusTarget: ShipEntity | null,
   ): ShipEntity | null {
     const detectRange = wm.personality === 'aggressive' ? 880 : wm.personality === 'defensive' ? 620 : 740;
     if (this.currentOrder === 'focus') {
+      if (focusTarget && Math.hypot(focusTarget.x - ship.x, focusTarget.y - ship.y) < 1200) {
+        return focusTarget;
+      }
       if (this.lastPlayerHitTarget && !this.lastPlayerHitTarget.isDestroyed() && Math.hypot(this.lastPlayerHitTarget.x - ship.x, this.lastPlayerHitTarget.y - ship.y) < 1100) {
         return this.lastPlayerHitTarget;
       }
@@ -203,9 +214,10 @@ export class WingmanBrain {
     aimWorldY: number,
     enemies: readonly ShipEntity[],
     combat: CombatManager,
+    focusTarget: ShipEntity | null,
   ): void {
     const ship = rt.entity;
-    const target = this.pickTarget(wm, ship, playerShip, aimWorldX, aimWorldY, enemies);
+    const target = this.pickTarget(wm, ship, playerShip, aimWorldX, aimWorldY, enemies, focusTarget);
 
     if (this.currentOrder === 'guard') {
       const distAnchor = Math.hypot(rt.guardX - ship.x, rt.guardY - ship.y);
@@ -247,7 +259,8 @@ export class WingmanBrain {
     });
   }
 
-  recordPlayerHit(target: ShipEntity): void {
+  recordPlayerHit(target: ShipEntity, isHostileToPlayer?: (ship: ShipEntity) => boolean): void {
+    if (isHostileToPlayer && !isHostileToPlayer(target)) return;
     if (target.faction === 'pirate' || target.faction === 'convoy') this.lastPlayerHitTarget = target;
   }
 

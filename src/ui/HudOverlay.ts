@@ -8,6 +8,25 @@ import type {
   ToastPayload,
   WorldNewsEvent,
 } from '../core/types';
+import {
+  type Quality25D,
+  cycle25DQuality,
+  load25DQuality,
+  save25DQuality,
+} from '../game/visuals/Depth25D';
+
+const QUALITY_LABEL: Record<Quality25D, string> = {
+  high: '2.5D:高',
+  lite: '2.5D:轻',
+  off: '2.5D:关',
+};
+
+const CONTROLS_BY_MODE: Record<'keyboard' | 'gamepad' | 'touch' | 'mouse', string> = {
+  keyboard: '纯键盘: W/S 推力 · A/D 转向 · J 开火 · Tab 切锁 · Q 自动索敌 · Space 刹车 · E 磁吸 · F 停靠 · M 星图',
+  gamepad: '手柄: 左摇杆 飞行 · 右摇杆 瞄准 · RT 开火 · LT 刹车 · X 自动索敌 · RB 切锁 · LB 僚机 · A 停靠 · Y 星图',
+  touch: '触屏: 左摇杆 飞行 · 右开火/自动索敌 · 轻点敌舰锁敌 · 双指捏合缩放',
+  mouse: '键鼠: W/S 推进 · 鼠标 瞄准 · 左键 开火 · Tab/Q 锁敌 · E 磁吸 · F 停靠 · M 星图 · Space 刹车 · 滚轮 缩放',
+};
 
 interface StationIndicatorRefs {
   root: HTMLDivElement;
@@ -52,8 +71,12 @@ export class HudOverlay {
   private readonly ambitionsBtn: HTMLButtonElement;
   private readonly mapBtn: HTMLButtonElement;
   private readonly capturePromptEl: HTMLButtonElement;
+  private readonly autoAimBtn: HTMLButtonElement;
+  private readonly qualityBtn: HTMLButtonElement;
+  private readonly controlsBarEl: HTMLDivElement;
   private readonly indicators = new Map<string, StationIndicatorRefs>();
   private readonly unsubscribers: Array<() => void> = [];
+  private quality25D: Quality25D = load25DQuality();
   private newsTimer?: number;
   private captureTargetId: string | null = null;
 
@@ -105,13 +128,17 @@ export class HudOverlay {
           </div>
         </div>
         <div class="hud-footer"><span data-field="speedZoom">航速 0 · 1.00x</span><span class="hud-airspace is-free" data-field="airspace">自由空域</span></div>
+        <div class="hud-quick-toggles">
+          <button type="button" class="hud-toggle-pill" data-action="toggleAutoAim">索敌:关</button>
+          <button type="button" class="hud-toggle-pill is-active" data-action="cycleQuality">${QUALITY_LABEL[this.quality25D]}</button>
+        </div>
       </section>
       <div class="news-banner" data-layer="newsBanner"></div>
       <div class="toast-stack" data-layer="toasts"></div>
       <div class="dock-prompt" data-layer="dockPrompt"></div>
       <button type="button" class="capture-prompt" data-layer="capturePrompt" style="display:none"></button>
-      <div class="hud-controls">
-        W/S 推进/倒车 · 鼠标 瞄准 · 左键 开火 · E 强化磁吸 · F 停靠空间站 · M 战略星图 · Space 刹车 · 滚轮 缩放
+      <div class="hud-controls" data-field="controlsBar">
+        纯键盘: W/S 推力 · A/D 转向 · J 开火 · Tab 切锁 · Q 自动索敌 · Space 刹车 · E 磁吸 · F 停靠 · M 星图
       </div>
       <div class="station-indicators" data-layer="indicators"></div>
       <div class="crash-modal" data-layer="crashModal" role="dialog" aria-modal="true">
@@ -170,6 +197,28 @@ export class HudOverlay {
     this.ambitionsBtn = this.root.querySelector('[data-action="toggleAmbitions"]')!;
     this.mapBtn = this.root.querySelector('[data-action="toggleMap"]')!;
     this.capturePromptEl = this.root.querySelector('[data-layer="capturePrompt"]')!;
+    this.autoAimBtn = this.root.querySelector('[data-action="toggleAutoAim"]')!;
+    this.qualityBtn = this.root.querySelector('[data-action="cycleQuality"]')!;
+    this.controlsBarEl = this.root.querySelector('[data-field="controlsBar"]')!;
+
+    const stopBleed = (e: Event): void => e.stopPropagation();
+    this.root.querySelector('.hud-card')?.addEventListener('pointerdown', stopBleed);
+    this.root.querySelector('.hud-card')?.addEventListener('touchstart', stopBleed, { passive: true });
+    this.capturePromptEl.addEventListener('pointerdown', stopBleed);
+
+    this.autoAimBtn.addEventListener('click', () => {
+      eventBus.emit('autoaim:toggle', {});
+    });
+    this.qualityBtn.addEventListener('click', () => {
+      this.quality25D = cycle25DQuality(this.quality25D);
+      save25DQuality(this.quality25D);
+      this.qualityBtn.textContent = QUALITY_LABEL[this.quality25D];
+      this.qualityBtn.classList.toggle('is-active', this.quality25D !== 'off');
+      eventBus.emit('graphics:quality-changed', { quality: this.quality25D });
+      this.pushToast({ message: `画面立体效果已切换：${QUALITY_LABEL[this.quality25D]}`, level: 'info' });
+    });
+    this.qualityBtn.textContent = QUALITY_LABEL[this.quality25D];
+    this.qualityBtn.classList.toggle('is-active', this.quality25D !== 'off');
 
     this.loadSaveBtn.addEventListener('click', this.handleLoadSave);
     this.newGamePromptBtn.addEventListener('click', this.handlePromptNewGame);
@@ -193,6 +242,11 @@ export class HudOverlay {
       eventBus.on('world:news', (news) => this.showWorldNews(news)),
       eventBus.on('player:destroyed', (summary) => this.showCrashModal(summary)),
       eventBus.on('station:capture-prompt', (payload) => this.renderCapturePrompt(payload)),
+      eventBus.on('input:mode-changed', ({ mode, autoAim }) => {
+        this.autoAimBtn.textContent = autoAim ? '索敌:开' : '索敌:关';
+        this.autoAimBtn.classList.toggle('is-active', autoAim);
+        this.controlsBarEl.textContent = CONTROLS_BY_MODE[mode];
+      }),
     );
   }
 
@@ -305,10 +359,12 @@ export class HudOverlay {
       return;
     }
     this.dockPrompt.classList.add('is-visible');
-    this.dockPrompt.classList.toggle('is-warn', hint.speedTooHigh);
+    this.dockPrompt.classList.toggle('is-warn', hint.speedTooHigh || !hint.canDock);
     this.dockPrompt.textContent = hint.canDock
       ? `按 F 键停靠空间站 · ${hint.stationName}`
-      : `接近 ${hint.stationName} · 请按 Space 减速后再按 F 停靠`;
+      : hint.speedTooHigh
+        ? `接近 ${hint.stationName} · 请按 Space 减速后再按 F 停靠`
+        : `交战警戒中 · 禁止停靠 ${hint.stationName}（需先停战议和）`;
   }
 
   private showWorldNews(news: WorldNewsEvent): void {

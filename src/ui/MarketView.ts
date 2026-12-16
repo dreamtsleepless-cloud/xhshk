@@ -12,6 +12,7 @@ import {
 } from '../core/economy';
 import { eventBus } from '../core/eventBus';
 import { PLAYER_BASE_FACTION_ID } from '../core/playerBase';
+import { getTradePactModifiers } from '../core/playerDiplomacy';
 import type { PlayerState, StationState } from '../core/types';
 import { buyModuleFromShop, getStationShopModules } from '../core/workshop';
 import { getWorkshopModuleIconUrl } from './WorkshopModuleIcon';
@@ -46,12 +47,16 @@ export function renderMarketTab(
   player: PlayerState,
   station: StationState,
   callbacks: MarketSyncCallbacks,
+  simTimeSec = 0,
 ): void {
   const table = document.createElement('div');
   table.className = 'market-list';
+  const tradeMods = getTradePactModifiers(player, station.factionId, simTimeSec);
 
   for (const item of getCommodityCatalog()) {
     const quote = getCommodityPrice(station, item.id);
+    const buyPrice = Math.max(1, Math.round(quote.unitPrice * tradeMods.buyMultiplier));
+    const sellPrice = Math.max(1, Math.round(quote.unitPrice * tradeMods.sellMultiplier));
     const owned = player.cargo[item.id] ?? 0;
     const trend =
       quote.multiplier >= 1.35
@@ -74,7 +79,7 @@ export function renderMarketTab(
       </div>
       <div class="market-numbers">
         <div>库存 <strong>${quote.stationInventory}</strong> / ${quote.targetInventory}</div>
-        <div>单价 <strong class="price-val">${quote.unitPrice} CR</strong></div>
+        <div>买/卖 <strong class="price-val">${buyPrice}${sellPrice !== buyPrice ? ` / ${sellPrice}` : ''} CR</strong></div>
         <div>持有 <strong>${owned}</strong></div>
       </div>
       <div class="market-actions">
@@ -86,7 +91,7 @@ export function renderMarketTab(
     `;
 
     const handleBuy = (qty: number) => {
-      const res = buyCommodity(player, station, item.id, qty);
+      const res = buyCommodity(player, station, item.id, qty, { simTimeSec });
       if (!res.success) return callbacks.onError(translateTradeError(res.reason));
       eventBus.emit('trade:completed', {
         stationId: station.id, commodityId: item.id, side: 'buy', quantity: qty, totalPrice: res.totalPrice,
@@ -98,7 +103,7 @@ export function renderMarketTab(
     };
 
     const handleSell = (qty: number) => {
-      const res = sellCommodity(player, station, item.id, qty);
+      const res = sellCommodity(player, station, item.id, qty, { simTimeSec });
       if (!res.success) return callbacks.onError(translateTradeError(res.reason));
       eventBus.emit('trade:completed', {
         stationId: station.id, commodityId: item.id, side: 'sell', quantity: qty, totalPrice: res.totalPrice,
@@ -141,6 +146,13 @@ export function renderMarketTab(
     });
     container.appendChild(charterBanner);
   }
+  if (tradeMods.hasTradePact) {
+    const pactBanner = document.createElement('div');
+    pactBanner.className = 'shop-faction-banner';
+    pactBanner.style.borderColor = '#4ade80';
+    pactBanner.innerHTML = `<span><strong>✓ 贸易协定生效中</strong> · 本派系商品买入 -10% / 卖出 +8% · 配件商店享 9 折</span>`;
+    container.appendChild(pactBanner);
+  }
   container.appendChild(table);
 }
 
@@ -149,9 +161,12 @@ export function renderShopTab(
   player: PlayerState,
   station: StationState,
   callbacks: MarketSyncCallbacks,
+  simTimeSec = 0,
 ): void {
   const faction = getFactions().find((f) => f.id === station.factionId);
   const { modules, specialtyIds } = getStationShopModules(station.factionId, undefined, undefined, station);
+  const tradeMods = getTradePactModifiers(player, station.factionId, simTimeSec);
+  const discountPct = Math.round((1 - tradeMods.moduleDiscount) * 100);
   const roleLabel =
     station.stationType === 'outpost' ? '军工军械库' : station.stationType === 'industry' ? '产业补给站' : '主城船坞';
 
@@ -160,7 +175,7 @@ export function renderShopTab(
   const specialtyNames = modules.filter((m) => specialtyIds.has(m.id)).map((m) => m.name);
   banner.innerHTML = `
     <strong>${faction?.name ?? station.factionId} · ${roleLabel}</strong>
-    <span>${specialtyNames.length > 0 ? `本据点特供流派模块：${specialtyNames.join(' · ')}` : '供应基础通用模块（高级特供请前往军工前哨）'}</span>
+    <span>${specialtyNames.length > 0 ? `本据点特供流派模块：${specialtyNames.join(' · ')}` : '供应基础通用模块（高级特供请前往军工前哨）'}${discountPct > 0 ? ` · 当前享 ${100 - discountPct} 折优惠` : ''}</span>
   `;
 
   const grid = document.createElement('div');
@@ -169,6 +184,7 @@ export function renderShopTab(
   for (const def of modules) {
     const owned = player.moduleWarehouse[def.id] ?? 0;
     const isSpec = specialtyIds.has(def.id);
+    const unitCost = Math.max(1, Math.round(def.cost * tradeMods.moduleDiscount));
     const powerText = def.powerDelta > 0 ? `+${def.powerDelta}` : String(def.powerDelta);
     const card = document.createElement('div');
     card.className = `shop-card ${isSpec ? 'is-specialty' : ''}`;
@@ -184,12 +200,12 @@ export function renderShopTab(
         电力 ${powerText} · ${formatModuleCoreStats(def)}
       </div>
       <div class="shop-card-footer">
-        <span class="price-val">${def.cost} CR</span>
-        <button type="button" class="action-btn" ${player.credits < def.cost ? 'disabled' : ''}>购买放入仓库</button>
+        <span class="price-val">${unitCost} CR${unitCost < def.cost ? ` <del style="color:#64748b">${def.cost}</del>` : ''}</span>
+        <button type="button" class="action-btn" ${player.credits < unitCost ? 'disabled' : ''}>购买放入仓库</button>
       </div>
     `;
     card.querySelector('button')?.addEventListener('click', () => {
-      const res = buyModuleFromShop(player, def.id);
+      const res = buyModuleFromShop(player, def.id, undefined, { discountMultiplier: tradeMods.moduleDiscount });
       if (!res.success) return callbacks.onError('金币不足，无法购买模块');
       callbacks.onMutated(res.playerState, station, {
         message: `已购买 ${def.name} 放入仓库`,

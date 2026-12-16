@@ -12,6 +12,7 @@ import {
 } from '../../core/poiSim';
 import { createShipFromBlueprint } from '../../core/shipGrid';
 import type { DockHint, PlayerState, PoiState, StationState } from '../../core/types';
+import { ASSET_KEYS } from '../ProceduralAssets';
 import { ShipEntity, type ShipControlInput } from '../entities/ShipEntity';
 import type { CombatManager } from './CombatManager';
 import type { SalvageManager } from './SalvageManager';
@@ -26,7 +27,7 @@ interface AsteroidNode {
   y: number;
   hp: number;
   radius: number;
-  graphic: Phaser.GameObjects.Graphics;
+  graphic: Phaser.GameObjects.Container;
 }
 
 interface HydratedEncounter {
@@ -198,14 +199,18 @@ export class PoiDirector {
         const r = 65 + (i % 2) * 55;
         const ax = poi.x + Math.cos(ang) * r;
         const ay = poi.y + Math.sin(ang) * r;
-        const g = this.scene.add.graphics().setPosition(ax, ay).setDepth(15);
-        g.fillStyle(0x1e293b, 0.95);
-        g.lineStyle(2, 0x38bdf8, 0.9);
-        g.fillCircle(0, 0, 24);
-        g.strokeCircle(0, 0, 24);
-        g.fillStyle(0x22d3ee, 0.75);
-        g.fillTriangle(-6, -8, 9, -2, -2, 10);
-        enc.asteroids.push({ x: ax, y: ay, hp: 55, radius: 26, graphic: g });
+        const container = this.scene.add.container(ax, ay).setDepth(15);
+        const shadow = this.scene.add
+          .image(3.5, 4.5, ASSET_KEYS.asteroidRock)
+          .setTint(0x020617)
+          .setAlpha(0.62)
+          .setScale(0.96);
+        const body = this.scene.add
+          .image(0, 0, ASSET_KEYS.asteroidRock)
+          .setRotation((i * 1.1) % (Math.PI * 2))
+          .setScale(0.92);
+        container.add([shadow, body]);
+        enc.asteroids.push({ x: ax, y: ay, hp: 55, radius: 26, graphic: container });
       }
     }
 

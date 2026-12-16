@@ -245,6 +245,21 @@ body.is-touch-mode .dock-prompt {
     font-size: 10px;
   }
 
+  .hud-quick-toggles {
+    margin-top: 4px;
+    gap: 4px;
+  }
+
+  .hud-toggle-pill {
+    padding: 2px 6px;
+    font-size: 10px;
+  }
+
+  .touch-joy-zone {
+    height: 155px;
+    width: 190px;
+  }
+
   .hud-right-stack {
     width: 210px;
     gap: 5px;

@@ -46,6 +46,49 @@ function isValidNumberRecord(value: unknown): value is Record<string, number> {
   return true;
 }
 
+function isValidSavedBlueprint(bp: unknown): boolean {
+  if (
+    !isRecord(bp) ||
+    typeof bp.id !== 'string' ||
+    bp.id.trim().length === 0 ||
+    typeof bp.name !== 'string' ||
+    bp.name.trim().length === 0 ||
+    !isFiniteNumber(bp.createdAt) ||
+    bp.createdAt < 0 ||
+    !Array.isArray(bp.cells) ||
+    bp.cells.length === 0
+  ) {
+    return false;
+  }
+
+  const seenCoords = new Set<string>();
+  let hasValidCore = false;
+
+  for (const cell of bp.cells) {
+    if (
+      !isRecord(cell) ||
+      !Number.isInteger(cell.gx) ||
+      !Number.isInteger(cell.gy) ||
+      typeof cell.moduleId !== 'string'
+    ) {
+      return false;
+    }
+    const def = getModuleDef(cell.moduleId);
+    if (!def) return false;
+    const key = `${cell.gx},${cell.gy}`;
+    if (seenCoords.has(key)) return false;
+    seenCoords.add(key);
+
+    if (cell.gx === 0 && cell.gy === 0) {
+      if (def.category !== 'core') return false;
+      hasValidCore = true;
+    } else if (def.category === 'core') {
+      return false;
+    }
+  }
+  return hasValidCore;
+}
+
 function isValidShipCells(cells: unknown): boolean {
   if (!Array.isArray(cells) || cells.length === 0) return false;
   const hasValidCore = cells.some(
@@ -73,6 +116,38 @@ function isValidShipCells(cells: unknown): boolean {
     }
   }
   return true;
+}
+
+const VALID_MODIFIER_KINDS = new Set(['solar_storm', 'rare_module_sale', 'tariff_boom', 'tariff_blockade']);
+
+function isValidPlayerDiplomacy(val: unknown): boolean {
+  if (!isRecord(val)) return false;
+  for (const entry of Object.values(val)) {
+    if (!isRecord(entry) || typeof entry.status !== 'string' || !VALID_STANDINGS.has(entry.status)) return false;
+    if (entry.truceUntilSec !== undefined && !isFiniteNumber(entry.truceUntilSec)) return false;
+    if (entry.tradePact !== undefined && typeof entry.tradePact !== 'boolean') return false;
+    if (entry.militaryAlliance !== undefined && typeof entry.militaryAlliance !== 'boolean') return false;
+    if (entry.warLosses !== undefined && (!isFiniteNumber(entry.warLosses) || entry.warLosses < 0)) return false;
+    if (entry.lastSupportCallSec !== undefined && !isFiniteNumber(entry.lastSupportCallSec)) return false;
+  }
+  return true;
+}
+
+function isValidEventModifier(m: unknown): boolean {
+  return (
+    isRecord(m) &&
+    typeof m.id === 'string' &&
+    typeof m.kind === 'string' &&
+    VALID_MODIFIER_KINDS.has(m.kind) &&
+    typeof m.label === 'string' &&
+    isFiniteNumber(m.expiresAtSec) &&
+    (m.factionId === undefined || typeof m.factionId === 'string') &&
+    (m.stationId === undefined || typeof m.stationId === 'string') &&
+    (m.shieldRechargeMultiplier === undefined || isFiniteNumber(m.shieldRechargeMultiplier)) &&
+    (m.rareDropMultiplier === undefined || isFiniteNumber(m.rareDropMultiplier)) &&
+    (m.moduleDiscount === undefined || isFiniteNumber(m.moduleDiscount)) &&
+    (m.priceMultiplier === undefined || isFiniteNumber(m.priceMultiplier))
+  );
 }
 
 const VALID_FLEET_ROLES = new Set(['convoy', 'patrol', 'invasion', 'pirate']);
@@ -317,6 +392,21 @@ export function deserializeGameState(raw: string | null): SavedGameData | null {
     if (
       playerState.totalKills !== undefined &&
       (!isFiniteNumber(playerState.totalKills) || !Number.isInteger(playerState.totalKills) || playerState.totalKills < 0)
+    ) {
+      return null;
+    }
+    if (
+      playerState.savedBlueprints !== undefined &&
+      (!Array.isArray(playerState.savedBlueprints) || !playerState.savedBlueprints.every(isValidSavedBlueprint))
+    ) {
+      return null;
+    }
+    if (playerState.playerDiplomacy !== undefined && !isValidPlayerDiplomacy(playerState.playerDiplomacy)) {
+      return null;
+    }
+    if (
+      playerState.activeEventModifiers !== undefined &&
+      (!Array.isArray(playerState.activeEventModifiers) || !playerState.activeEventModifiers.every(isValidEventModifier))
     ) {
       return null;
     }

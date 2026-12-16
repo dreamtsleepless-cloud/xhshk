@@ -1,7 +1,9 @@
 import { getCommodityCatalog, getCommodityPrice, getFactions } from './economy';
 import type {
+  CombatFaction,
   DiplomacyRelation,
   DiplomacyStanding,
+  PlayerFactionDiplomacy,
   PriceHotspot,
   StationState,
   WorldSimEvent,
@@ -250,11 +252,65 @@ export function applyPlayerDiplomacyImpact(
   };
 }
 
+export interface IffTargetDescriptor {
+  combatFaction: CombatFaction | 'station';
+  factionId: string;
+  isBountyOrBoss?: boolean;
+}
+
+export interface IffCheckResult {
+  canHarm: boolean;
+  blockedByIff: boolean;
+  standing: DiplomacyStanding;
+}
+
+export function resolvePlayerFactionStanding(
+  factionId: string,
+  playerReputation?: Readonly<Record<string, number>>,
+  playerDiplomacy?: Readonly<Record<string, PlayerFactionDiplomacy>>,
+): DiplomacyStanding {
+  if (factionId === 'pirate') return 'war';
+  if (factionId === 'player' || factionId === 'wingman' || factionId === 'player_base') return 'allied';
+  const entry = playerDiplomacy?.[factionId];
+  if (entry?.status === 'war') return 'war';
+  if (entry?.militaryAlliance) return 'allied';
+  if (entry?.status === 'hostile') return 'hostile';
+  const rep = playerReputation?.[factionId] ?? 0;
+  if (rep <= HOSTILE_RELATION_THRESHOLD) return 'hostile';
+  if (rep >= ALLIED_RELATION_THRESHOLD) return 'allied';
+  return 'neutral';
+}
+
+export function checkPlayerIff(
+  target: IffTargetDescriptor,
+  playerReputation?: Readonly<Record<string, number>>,
+  playerDiplomacy?: Readonly<Record<string, PlayerFactionDiplomacy>>,
+): IffCheckResult {
+  if (target.combatFaction === 'pirate' || target.isBountyOrBoss) {
+    return { canHarm: true, blockedByIff: false, standing: 'war' };
+  }
+  if (target.combatFaction === 'player' || target.combatFaction === 'wingman' || target.factionId === 'player_base') {
+    return { canHarm: false, blockedByIff: false, standing: 'allied' };
+  }
+  if (target.factionId === 'black_market') {
+    return { canHarm: false, blockedByIff: true, standing: 'neutral' };
+  }
+  const standing = resolvePlayerFactionStanding(target.factionId, playerReputation, playerDiplomacy);
+  if (standing === 'war' || standing === 'hostile') {
+    return { canHarm: true, blockedByIff: false, standing };
+  }
+  return { canHarm: false, blockedByIff: true, standing };
+}
+
 export function isHostilePair(
   factionA: string,
   factionB: string,
   diplomacy?: Readonly<Record<string, Readonly<Record<string, DiplomacyStanding>>>>,
-  options?: { playerReputation?: Readonly<Record<string, number>>; aggroPlayer?: boolean },
+  options?: {
+    playerReputation?: Readonly<Record<string, number>>;
+    playerDiplomacy?: Readonly<Record<string, PlayerFactionDiplomacy>>;
+    aggroPlayer?: boolean;
+  },
 ): boolean {
   const a = factionA === 'wingman' ? 'player' : factionA;
   const b = factionB === 'wingman' ? 'player' : factionB;
@@ -265,7 +321,8 @@ export function isHostilePair(
   if (a === 'player' || b === 'player') {
     if (options?.aggroPlayer) return true;
     const other = a === 'player' ? b : a;
-    return (options?.playerReputation?.[other] ?? 0) <= HOSTILE_RELATION_THRESHOLD;
+    const standing = resolvePlayerFactionStanding(other, options?.playerReputation, options?.playerDiplomacy);
+    return standing === 'war' || standing === 'hostile';
   }
 
   const standing = diplomacy?.[a]?.[b] ?? diplomacy?.[b]?.[a];

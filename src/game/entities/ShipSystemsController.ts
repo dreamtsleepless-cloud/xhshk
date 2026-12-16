@@ -80,6 +80,7 @@ export class ShipSystemsController {
   private readonly scene: Phaser.Scene;
   private readonly graphics: Phaser.GameObjects.Graphics;
   private readonly shieldImage: Phaser.GameObjects.Image;
+  private readonly shieldHighlightImage: Phaser.GameObjects.Image;
   private shield: ShieldState;
   private repairAccSec = 0;
   private shieldFlashAlpha = 0;
@@ -95,6 +96,11 @@ export class ShipSystemsController {
       .image(0, 0, ASSET_KEYS.hexShield)
       .setBlendMode(Phaser.BlendModes.ADD)
       .setDepth(21)
+      .setVisible(false);
+    this.shieldHighlightImage = scene.add
+      .image(0, 0, ASSET_KEYS.shieldDomeHighlight)
+      .setBlendMode(Phaser.BlendModes.ADD)
+      .setDepth(21.5)
       .setVisible(false);
   }
 
@@ -144,10 +150,11 @@ export class ShipSystemsController {
     });
   }
 
-  update(dtSec: number, host: ShipSystemsHost): void {
+  update(dtSec: number, host: ShipSystemsHost, shieldRechargeScale = 1): void {
     if (host.isDestroyed()) {
       this.graphics.clear();
       this.shieldImage.setVisible(false);
+      this.shieldHighlightImage.setVisible(false);
       return;
     }
 
@@ -160,7 +167,7 @@ export class ShipSystemsController {
     const efficiency = getPowerEfficiency(stats.powerBalance);
 
     if (this.shield.max > 0) {
-      this.shield = tickShieldRecharge(this.shield, dtSec, efficiency);
+      this.shield = tickShieldRecharge(this.shield, dtSec * shieldRechargeScale, efficiency);
     }
 
     if (stats.repairPerTick > 0) {
@@ -200,8 +207,14 @@ export class ShipSystemsController {
         .setScale(scale)
         .setAlpha(alpha)
         .setTint(this.shieldFlashAlpha > 0.25 ? 0xe0f2fe : 0xffffff);
+      this.shieldHighlightImage
+        .setVisible(true)
+        .setPosition(host.x - radius * 0.14, host.y - radius * 0.16)
+        .setScale((radius * 1.45) / 128)
+        .setAlpha(Math.min(0.68, alpha * 0.72));
     } else {
       this.shieldImage.setVisible(false);
+      this.shieldHighlightImage.setVisible(false);
     }
 
     if (this.repairPulseAlpha > 0.02) {
@@ -217,5 +230,6 @@ export class ShipSystemsController {
   destroy(): void {
     this.graphics.destroy();
     this.shieldImage.destroy();
+    this.shieldHighlightImage.destroy();
   }
 }

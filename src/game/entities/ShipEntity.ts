@@ -9,9 +9,52 @@ import {
 } from '../../core/shipGrid';
 import { TILE_SIZE, type CombatFaction, type DamageCellResult, type PlacedModule, type ShipStats } from '../../core/types';
 import { ASSET_KEYS } from '../ProceduralAssets';
+import { SHADOW_DIR_X, SHADOW_DIR_Y, type Quality25D, computeParallaxOffset } from '../visuals/Depth25D';
 import { FACTION_PALETTES, resolveFactionPalette, type FactionPaletteId } from '../visuals/MetallicPalette';
 import { computeCornerMask, getOrBakeModuleTexture } from '../visuals/ModuleTextureBaker';
 import { ShipSystemsController, drawUnifiedChassis } from './ShipSystemsController';
+
+function getOrBakeChassisSilhouette(
+  scene: Phaser.Scene,
+  cells: readonly PlacedModule[],
+  tileSize: number,
+): { key: string; centerX: number; centerY: number } {
+  if (cells.length === 0) return { key: '', centerX: 0, centerY: 0 };
+  let minGx = 0;
+  let maxGx = 0;
+  let minGy = 0;
+  let maxGy = 0;
+  for (const c of cells) {
+    if (c.gx < minGx) minGx = c.gx;
+    if (c.gx > maxGx) maxGx = c.gx;
+    if (c.gy < minGy) minGy = c.gy;
+    if (c.gy > maxGy) maxGy = c.gy;
+  }
+  const coords = cells
+    .map((c) => `${c.gx},${c.gy}`)
+    .sort()
+    .join(';');
+  const key = `ship_sil_${coords}`;
+  const pad = 8;
+  const w = (maxGx - minGx + 1) * tileSize + pad * 2;
+  const h = (maxGy - minGy + 1) * tileSize + pad * 2;
+  const ox = -minGx * tileSize + tileSize * 0.5 + pad;
+  const oy = -minGy * tileSize + tileSize * 0.5 + pad;
+
+  if (!scene.textures.exists(key)) {
+    const tex = scene.textures.createCanvas(key, w, h);
+    if (tex) {
+      const ctx = tex.getContext();
+      ctx.fillStyle = '#090e18';
+      const half = tileSize * 0.5 + 2;
+      for (const c of cells) {
+        ctx.fillRect(ox + c.gx * tileSize - half, oy + c.gy * tileSize - half, half * 2, half * 2);
+      }
+      tex.refresh();
+    }
+  }
+  return { key, centerX: w * 0.5 - ox, centerY: h * 0.5 - oy };
+}
 
 export interface ShipControlInput {
   thrustForward: boolean;
@@ -52,6 +95,12 @@ export class ShipEntity extends Phaser.GameObjects.Container {
   private damagedSparkOffsets: Array<{ x: number; y: number }> = [];
   private corePulseSprite: Phaser.GameObjects.Image | null = null;
   private moduleSprites: Phaser.GameObjects.Image[] = [];
+  private baseShadowLayer!: Phaser.GameObjects.Container;
+  private deckLayer!: Phaser.GameObjects.Container;
+  private topLayer!: Phaser.GameObjects.Container;
+  private extrusionSlices: Phaser.GameObjects.Image[] = [];
+  private silCenterX = 0;
+  private silCenterY = 0;
   private readonly exhaustEmitter: Phaser.GameObjects.Particles.ParticleEmitter;
   private readonly sparkEmitter: Phaser.GameObjects.Particles.ParticleEmitter;
   private readonly bodyRef: Phaser.Physics.Arcade.Body;
@@ -134,15 +183,38 @@ export class ShipEntity extends Phaser.GameObjects.Container {
     this.thrusterPlumes = [];
     this.damagedSparkOffsets = [];
     this.moduleSprites = [];
+    this.extrusionSlices = [];
     this.corePulseSprite = null;
+
+    this.baseShadowLayer = this.scene.add.container(0, 0);
+    this.deckLayer = this.scene.add.container(0, 0);
+    this.topLayer = this.scene.add.container(0, 0);
+    this.add([this.baseShadowLayer, this.deckLayer, this.topLayer]);
 
     const palette = FACTION_PALETTES[this.paletteId];
     const occupied = new Set(this.cells.map((c) => `${c.gx},${c.gy}`));
 
-    // 第 1 层：统一深黑钢外甲轮廓 + 跨格连接槽底盘
+    // 第 0 层（z=0）：预烘焙底盘轮廓暗化错位切片，营造立体船身厚度
+    const sil = getOrBakeChassisSilhouette(this.scene, this.cells, TILE_SIZE);
+    this.silCenterX = sil.centerX;
+    this.silCenterY = sil.centerY;
+    if (sil.key && this.scene.textures.exists(sil.key)) {
+      const sliceSteps = [6, 4, 2];
+      sliceSteps.forEach((step, idx) => {
+        const slice = this.scene.add
+          .image(sil.centerX, sil.centerY, sil.key)
+          .setTint(idx === 0 ? 0x020617 : 0x0f172a)
+          .setAlpha(idx === 0 ? 0.58 : 0.86);
+        slice.setData('step', step);
+        this.baseShadowLayer.add(slice);
+        this.extrusionSlices.push(slice);
+      });
+    }
+
+    // 第 1 层（z=6）：统一深黑钢外甲轮廓 + 跨格连接槽底盘
     const chassis = this.scene.add.graphics();
     drawUnifiedChassis(chassis, this.cells, TILE_SIZE);
-    this.add(chassis);
+    this.deckLayer.add(chassis);
 
     // 推进尾焰层（位于喷口下方，ADD 叠加）
     for (const cell of this.cells) {
@@ -158,21 +230,33 @@ export class ShipEntity extends Phaser.GameObjects.Container {
         .setAlpha(0.18)
         .setTint(palette.exhaustHex)
         .setBlendMode(Phaser.BlendModes.ADD);
-      this.add(plume);
+      this.deckLayer.add(plume);
       this.thrusterPlumes.push(plume);
     }
 
-    // 第 2+3 层：带 45° 外角斜切的金属模块装甲板 + 立体功能组件
+    // 第 2+3 层（z=6 甲板 / z=11 核心与炮塔顶层）
     for (const cell of this.cells) {
       const def = getModuleDef(cell.moduleId);
       if (!def) continue;
 
       const localX = cell.gx * TILE_SIZE;
       const localY = cell.gy * TILE_SIZE;
+      const isElevated = def.category === 'core' || def.category === 'weapon';
+      const targetLayer = isElevated ? this.topLayer : this.deckLayer;
+
+      if (isElevated) {
+        const contactShadow = this.scene.add
+          .image(localX + 1.5, localY + 2, ASSET_KEYS.particleGlow)
+          .setScale(0.56)
+          .setAlpha(0.55)
+          .setTint(0x020617);
+        targetLayer.add(contactShadow);
+      }
+
       const cornerMask = computeCornerMask(cell.gx, cell.gy, occupied);
       const texKey = getOrBakeModuleTexture(this.scene, this.paletteId, cell.moduleId, cornerMask);
       const sprite = this.scene.add.image(localX, localY, texKey).setScale(0.5);
-      this.add(sprite);
+      targetLayer.add(sprite);
       this.moduleSprites.push(sprite);
 
       if (def.category === 'core') {
@@ -182,14 +266,14 @@ export class ShipEntity extends Phaser.GameObjects.Container {
           .setAlpha(0.55)
           .setTint(palette.ringColor)
           .setBlendMode(Phaser.BlendModes.ADD);
-        this.add(coreGlow);
+        targetLayer.add(coreGlow);
         this.corePulseSprite = coreGlow;
       }
 
       const hpRatio = Phaser.Math.Clamp(cell.hp / Math.max(1, def.maxHp), 0, 1);
       if (hpRatio < 0.72) {
         const crackKey = hpRatio < 0.42 ? ASSET_KEYS.damageCrackHeavy : ASSET_KEYS.damageCrackLight;
-        this.add(this.scene.add.image(localX, localY, crackKey).setScale(0.5).setAlpha(0.9));
+        targetLayer.add(this.scene.add.image(localX, localY, crackKey).setScale(0.5).setAlpha(0.9));
       }
       if (hpRatio < 0.45) {
         this.damagedSparkOffsets.push({ x: localX, y: localY });
@@ -198,8 +282,8 @@ export class ShipEntity extends Phaser.GameObjects.Container {
         const barW = TILE_SIZE - 4;
         const fillW = Math.max(1, barW * hpRatio);
         const barY = localY + TILE_SIZE * 0.42;
-        this.add(this.scene.add.rectangle(localX, barY, barW, 2.2, 0x090d16, 0.9));
-        this.add(this.scene.add.rectangle(
+        targetLayer.add(this.scene.add.rectangle(localX, barY, barW, 2.2, 0x090d16, 0.9));
+        targetLayer.add(this.scene.add.rectangle(
           localX - (barW - fillW) * 0.5, barY, fillW, 2.2, hpRatio > 0.5 ? 0xfacc15 : 0xef4444, 1,
         ));
       }
@@ -210,6 +294,43 @@ export class ShipEntity extends Phaser.GameObjects.Container {
     }
   }
 
+  update25DParallax(camCenterX: number, camCenterY: number, quality: Quality25D): void {
+    if (this.destroyedFlag || !this.deckLayer || !this.topLayer) return;
+    const cos = Math.cos(this.rotation);
+    const sin = Math.sin(this.rotation);
+    const toLocal = (wx: number, wy: number) => ({
+      x: wx * cos + wy * sin,
+      y: -wx * sin + wy * cos,
+    });
+
+    if (quality === 'off') {
+      this.baseShadowLayer.setVisible(false);
+      this.deckLayer.setPosition(0, 0);
+      this.topLayer.setPosition(0, 0);
+      return;
+    }
+
+    this.baseShadowLayer.setVisible(true);
+    const maxSlices = quality === 'lite' ? 2 : 3;
+    for (let i = 0; i < this.extrusionSlices.length; i++) {
+      const slice = this.extrusionSlices[i];
+      const show = i < maxSlices;
+      slice.setVisible(show);
+      if (show) {
+        const step = (slice.getData('step') as number) ?? 2;
+        const localShadow = toLocal(SHADOW_DIR_X * step, SHADOW_DIR_Y * step);
+        slice.setPosition(this.silCenterX + localShadow.x, this.silCenterY + localShadow.y);
+      }
+    }
+
+    const pDeck = computeParallaxOffset(this.x, this.y, camCenterX, camCenterY, 6, quality);
+    const pTop = computeParallaxOffset(this.x, this.y, camCenterX, camCenterY, 11, quality);
+    const lDeck = toLocal(pDeck.x, pDeck.y);
+    const lTop = toLocal(pTop.x, pTop.y);
+    this.deckLayer.setPosition(lDeck.x, lDeck.y);
+    this.topLayer.setPosition(lTop.x, lTop.y);
+  }
+
   triggerMuzzleFlash(gx: number, gy: number): void {
     if (this.destroyedFlag || !this.scene) return;
     const localX = gx * TILE_SIZE;
@@ -218,7 +339,7 @@ export class ShipEntity extends Phaser.GameObjects.Container {
       .image(localX, localY, ASSET_KEYS.muzzleFlash)
       .setScale(0.58)
       .setBlendMode(Phaser.BlendModes.ADD);
-    this.add(flash);
+    (this.topLayer ?? this).add(flash);
     this.scene.tweens.add({
       targets: flash,
       scaleX: 0.9,
@@ -277,7 +398,7 @@ export class ShipEntity extends Phaser.GameObjects.Container {
     });
   }
 
-  updateFlight(dtSec: number, input: ShipControlInput): void {
+  updateFlight(dtSec: number, input: ShipControlInput, shieldRechargeScale = 1): void {
     if (this.destroyedFlag) return;
 
     this.pulseClock += dtSec;
@@ -365,7 +486,7 @@ export class ShipEntity extends Phaser.GameObjects.Container {
     }
 
     this.labelText?.setPosition(this.x, this.y - this.boundingRadius - 10);
-    this.systems.update(dtSec, this);
+    this.systems.update(dtSec, this, shieldRechargeScale);
   }
 
   private emitThrusterParticles(dtSec: number, forwardX: number, forwardY: number): void {

@@ -11,14 +11,16 @@ function findNearestThreat(
   pirates: readonly ShipEntity[],
   playerShip: ShipEntity,
   aggroPlayer: boolean,
+  alliedToPlayer = false,
 ): ShipEntity | null {
   let best: ShipEntity | null = null;
-  let bestDist = ESCORT_DETECT_RANGE;
+  let bestDist = alliedToPlayer ? 920 : ESCORT_DETECT_RANGE;
   for (const pirate of pirates) {
     if (pirate.isDestroyed()) continue;
     const d = Math.hypot(pirate.x - escort.x, pirate.y - escort.y);
-    if (d < bestDist) {
-      bestDist = d;
+    const dPlayer = alliedToPlayer && !playerShip.isDestroyed() ? Math.hypot(pirate.x - playerShip.x, pirate.y - playerShip.y) : Infinity;
+    if (d < bestDist || dPlayer < 650) {
+      bestDist = Math.min(bestDist, d);
       best = pirate;
     }
   }
@@ -42,8 +44,9 @@ export function steerConvoyShip(
   playerShip: ShipEntity,
   pirates: readonly ShipEntity[],
   combat: CombatManager,
+  alliedToPlayer = false,
 ): void {
-  if (meta.role === 'lead') {
+  if (meta.role === 'lead' && !alliedToPlayer) {
     const distToDest = Math.hypot(targetStation.x - ship.x, targetStation.y - ship.y);
     ship.updateFlight(dtSec, {
       thrustForward: distToDest > 65 && ship.getSpeed() < fleetSpeed * 1.15,
@@ -58,7 +61,7 @@ export function steerConvoyShip(
     return;
   }
 
-  const threat = findNearestThreat(ship, pirates, playerShip, aggroPlayer);
+  const threat = findNearestThreat(ship, pirates, playerShip, aggroPlayer, alliedToPlayer);
   if (threat) {
     const dist = Math.hypot(threat.x - ship.x, threat.y - ship.y);
     const angleToTarget = Math.atan2(threat.y - ship.y, threat.x - ship.x) + Math.PI / 2;

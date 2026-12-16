@@ -38,14 +38,20 @@ export class DroneManager {
     return { damage: 10, range: 440, fireRateMs: 500 };
   }
 
-  private findTarget(owner: ShipEntity, allShips: readonly ShipEntity[], maxRange: number): ShipEntity | null {
+  private findTarget(
+    owner: ShipEntity,
+    allShips: readonly ShipEntity[],
+    maxRange: number,
+    isHostilePairFn?: (a: ShipEntity, b: ShipEntity) => boolean,
+  ): ShipEntity | null {
     let best: ShipEntity | null = null;
     let bestDist = maxRange * 1.35;
 
     for (const other of allShips) {
       if (other === owner || other.isDestroyed()) continue;
-      const isHostile =
-        owner.faction === 'player' || owner.faction === 'wingman'
+      const isHostile = isHostilePairFn
+        ? isHostilePairFn(owner, other)
+        : owner.faction === 'player' || owner.faction === 'wingman'
           ? other.faction === 'pirate'
           : owner.faction === 'pirate'
             ? other.faction === 'player' || other.faction === 'wingman' || other.faction === 'convoy'
@@ -103,7 +109,13 @@ export class DroneManager {
     }
   }
 
-  update(dtSec: number, nowMs: number, allShips: readonly ShipEntity[], combat: CombatManager): void {
+  update(
+    dtSec: number,
+    nowMs: number,
+    allShips: readonly ShipEntity[],
+    combat: CombatManager,
+    isHostilePairFn?: (a: ShipEntity, b: ShipEntity) => boolean,
+  ): void {
     this.syncShipDrones(allShips);
     const byId = new Map(allShips.map((s) => [s.shipId, s]));
 
@@ -114,7 +126,7 @@ export class DroneManager {
       const stats = owner.getStats();
       const efficiency = getPowerEfficiency(stats.powerBalance);
       const spec = this.getDroneSpec(owner);
-      const target = this.findTarget(owner, allShips, spec.range);
+      const target = this.findTarget(owner, allShips, spec.range, isHostilePairFn);
 
       drone.orbitPhase += dtSec * (target ? 2.4 : 1.7);
       let goalX: number;

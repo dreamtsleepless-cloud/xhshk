@@ -186,25 +186,14 @@ function drawSolarWing(ctx: CanvasRenderingContext2D, x: number, y: number, w: n
   ctx.strokeRect(x, y, w, h);
 }
 
-export function getOrBakeStationHubTexture(
-  scene: Phaser.Scene,
-  paletteId: FactionPaletteId,
+function paintStationTrussLayer(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  palette: (typeof FACTION_PALETTES)[FactionPaletteId],
   role: StationRole,
-  abandoned = false,
-): string {
-  const key = `station_hub_${paletteId}_${role}_${abandoned ? 'ab' : 'act'}`;
-  if (scene.textures.exists(key)) return key;
-
-  const palette = FACTION_PALETTES[paletteId];
-  const tex = scene.textures.createCanvas(key, STATION_HUB_TEX_SIZE, STATION_HUB_TEX_SIZE);
-  if (!tex) return key;
-
-  const ctx = tex.getContext();
-  const cx = STATION_HUB_TEX_SIZE * 0.5;
-  const cy = STATION_HUB_TEX_SIZE * 0.5;
-  ctx.clearRect(0, 0, STATION_HUB_TEX_SIZE, STATION_HUB_TEX_SIZE);
-
-  // 外伸太阳能电池翼板（斜向对角挂载支架 + 深蓝格纹帆板）
+  abandoned: boolean,
+): void {
   const wingAngles = role === 'capital' ? [Math.PI * 0.25, Math.PI * 0.75, Math.PI * 1.25, Math.PI * 1.75] : [Math.PI * 0.25, Math.PI * 1.25];
   for (const ang of wingAngles) {
     ctx.save();
@@ -217,7 +206,6 @@ export function getOrBakeStationHubTexture(
     ctx.restore();
   }
 
-  // 4-6 条辐射状钢铁桁架廊桥
   const spokes = role === 'capital' ? 6 : 4;
   for (let i = 0; i < spokes; i++) {
     const ang = (i / spokes) * Math.PI * 2;
@@ -229,7 +217,6 @@ export function getOrBakeStationHubTexture(
     ctx.strokeStyle = '#64748b';
     ctx.lineWidth = 1.4;
     ctx.strokeRect(32, -7, 74, 14);
-    // 交叉桁架钢梁
     ctx.strokeStyle = '#475569';
     ctx.beginPath();
     for (let tx = 36; tx < 98; tx += 14) {
@@ -243,9 +230,22 @@ export function getOrBakeStationHubTexture(
     ctx.fillRect(58, -2, 16, 4);
     ctx.restore();
   }
+}
 
-  // 中央大型圆柱反应核心与多层装甲盖板
+function paintStationSpireLayer(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  palette: (typeof FACTION_PALETTES)[FactionPaletteId],
+  role: StationRole,
+  abandoned: boolean,
+): void {
   const hubR = role === 'capital' ? 50 : role === 'outpost' ? 42 : 44;
+  ctx.fillStyle = 'rgba(2, 6, 23, 0.72)';
+  ctx.beginPath();
+  ctx.arc(cx + 5, cy + 6, hubR + 6, 0, Math.PI * 2);
+  ctx.fill();
+
   ctx.fillStyle = '#090e18';
   ctx.beginPath();
   ctx.arc(cx, cy, hubR + 4, 0, Math.PI * 2);
@@ -263,7 +263,6 @@ export function getOrBakeStationHubTexture(
   ctx.lineWidth = 1.5;
   ctx.stroke();
 
-  // 中层阶梯装甲盖板
   ctx.fillStyle = abandoned ? '#27272a' : palette.plateDark;
   ctx.beginPath();
   ctx.arc(cx, cy, hubR * 0.68, 0, Math.PI * 2);
@@ -272,7 +271,6 @@ export function getOrBakeStationHubTexture(
   ctx.lineWidth = 2;
   ctx.stroke();
 
-  // 盖板径向分割线 & 铆钉
   ctx.strokeStyle = 'rgba(226, 232, 240, 0.35)';
   ctx.lineWidth = 1.2;
   for (let i = 0; i < 6; i++) {
@@ -283,7 +281,6 @@ export function getOrBakeStationHubTexture(
     ctx.stroke();
   }
 
-  // 中央反应炉核心窗
   const coreR = 16;
   ctx.fillStyle = '#050814';
   ctx.beginPath();
@@ -302,6 +299,61 @@ export function getOrBakeStationHubTexture(
   ctx.beginPath();
   ctx.arc(cx, cy, coreR - 2, 0, Math.PI * 2);
   ctx.fill();
+}
+
+export function getOrBakeStationTrussTexture(
+  scene: Phaser.Scene,
+  paletteId: FactionPaletteId,
+  role: StationRole,
+  abandoned = false,
+): string {
+  const key = `station_truss_${paletteId}_${role}_${abandoned ? 'ab' : 'act'}`;
+  if (scene.textures.exists(key)) return key;
+  const tex = scene.textures.createCanvas(key, STATION_HUB_TEX_SIZE, STATION_HUB_TEX_SIZE);
+  if (!tex) return key;
+  const ctx = tex.getContext();
+  ctx.clearRect(0, 0, STATION_HUB_TEX_SIZE, STATION_HUB_TEX_SIZE);
+  paintStationTrussLayer(ctx, STATION_HUB_TEX_SIZE * 0.5, STATION_HUB_TEX_SIZE * 0.5, FACTION_PALETTES[paletteId], role, abandoned);
+  tex.refresh();
+  return key;
+}
+
+export function getOrBakeStationSpireTexture(
+  scene: Phaser.Scene,
+  paletteId: FactionPaletteId,
+  role: StationRole,
+  abandoned = false,
+): string {
+  const key = `station_spire_${paletteId}_${role}_${abandoned ? 'ab' : 'act'}`;
+  if (scene.textures.exists(key)) return key;
+  const tex = scene.textures.createCanvas(key, STATION_HUB_TEX_SIZE, STATION_HUB_TEX_SIZE);
+  if (!tex) return key;
+  const ctx = tex.getContext();
+  ctx.clearRect(0, 0, STATION_HUB_TEX_SIZE, STATION_HUB_TEX_SIZE);
+  paintStationSpireLayer(ctx, STATION_HUB_TEX_SIZE * 0.5, STATION_HUB_TEX_SIZE * 0.5, FACTION_PALETTES[paletteId], role, abandoned);
+  tex.refresh();
+  return key;
+}
+
+export function getOrBakeStationHubTexture(
+  scene: Phaser.Scene,
+  paletteId: FactionPaletteId,
+  role: StationRole,
+  abandoned = false,
+): string {
+  const key = `station_hub_${paletteId}_${role}_${abandoned ? 'ab' : 'act'}`;
+  if (scene.textures.exists(key)) return key;
+
+  const palette = FACTION_PALETTES[paletteId];
+  const tex = scene.textures.createCanvas(key, STATION_HUB_TEX_SIZE, STATION_HUB_TEX_SIZE);
+  if (!tex) return key;
+
+  const ctx = tex.getContext();
+  const cx = STATION_HUB_TEX_SIZE * 0.5;
+  const cy = STATION_HUB_TEX_SIZE * 0.5;
+  ctx.clearRect(0, 0, STATION_HUB_TEX_SIZE, STATION_HUB_TEX_SIZE);
+  paintStationTrussLayer(ctx, cx, cy, palette, role, abandoned);
+  paintStationSpireLayer(ctx, cx, cy, palette, role, abandoned);
 
   tex.refresh();
   return key;

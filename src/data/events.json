@@ -1,0 +1,700 @@
+[
+  {
+    "id": "ev_border_ore_dispute",
+    "category": "faction",
+    "trigger": "any",
+    "weight": 12,
+    "title": "边境矿脉争夺危机",
+    "sender": "星域仲裁频道",
+    "description": "自由矿工联盟与红星佣兵团同时宣称拥有一片高纯度碎星矿带的开采权，双方武装护卫舰已在航道对峙。",
+    "options": [
+      {
+        "id": "fund_miners",
+        "label": "资助自由矿工装备采购",
+        "hint": "花费 180 CR · 自由矿工好感 +18 · 获赠废金属 ×4",
+        "requireCredits": 180,
+        "effect": {
+          "creditsDelta": -180,
+          "reputationDelta": { "free_miners": 18, "red_star_mercs": -6 },
+          "grantCommodity": { "commodityId": "scrap_metal", "quantity": 4 },
+          "npcRelationDelta": { "factionA": "free_miners", "factionB": "red_star_mercs", "delta": -10 },
+          "headline": "自由矿工联盟获得外部资金援助，在边境矿区击退红星前哨侦察队。",
+          "outcomeText": "矿工行会向你的货舱转运了 4 单位优质废金属作为回礼。"
+        }
+      },
+      {
+        "id": "mediate_conflict",
+        "label": "出面协调采矿配额",
+        "hint": "无花费 · 自由矿工与星际商会好感各 +8",
+        "effect": {
+          "reputationDelta": { "free_miners": 8, "star_guild": 8 },
+          "npcRelationDelta": { "factionA": "free_miners", "factionB": "red_star_mercs", "delta": 10 },
+          "headline": "独立舰长成功斡旋碎星带矿脉争端，双方同意划分临时开采区。",
+          "outcomeText": "你的外交声望在星域内稳步上升。"
+        }
+      },
+      {
+        "id": "profiteer_arms",
+        "label": "趁乱高价倒卖军火线索",
+        "hint": "收益 +260 CR · 双方关系恶化 -18 · 双方好感各 -5",
+        "effect": {
+          "creditsDelta": 260,
+          "reputationDelta": { "free_miners": -5, "red_star_mercs": -5 },
+          "npcRelationDelta": { "factionA": "free_miners", "factionB": "red_star_mercs", "delta": -18 },
+          "headline": "边境矿区传出秘密军火交易，矿工与佣兵团爆发小规模交火。",
+          "outcomeText": "你大赚一笔情报佣金，战火让附近航道的军需价格蠢蠢欲动。"
+        }
+      }
+    ]
+  },
+  {
+    "id": "ev_guild_tariff_shift",
+    "category": "faction",
+    "trigger": "any",
+    "weight": 11,
+    "title": "星际商会关税大促",
+    "sender": "天秤商贸港税关署",
+    "description": "星际商会为清理过剩电子元件库存宣布临时关税下调，同时征集跑商船长认购航道清关债券。",
+    "options": [
+      {
+        "id": "buy_bond",
+        "label": "认购商会清关债券",
+        "hint": "花费 200 CR · 星际商会好感 +14 · 商会全站商品买价 -15%（150秒）",
+        "requireCredits": 200,
+        "effect": {
+          "creditsDelta": -200,
+          "reputationDelta": { "star_guild": 14 },
+          "modifier": {
+            "kind": "tariff_boom",
+            "label": "商会关税优惠 -15%",
+            "factionId": "star_guild",
+            "durationSec": 150,
+            "priceMultiplier": 0.85
+          },
+          "headline": "星际商会启动联合清关激励，商会全线空间站商品采购成本临时下调。",
+          "outcomeText": "接下来 150 秒内，你在星际商会据点采购贸易品享受额外 85 折优惠。"
+        }
+      },
+      {
+        "id": "deliver_chips",
+        "label": "低价收购商会滞销燃料与芯片",
+        "hint": "收益 +140 CR · 星际商会好感 +6",
+        "effect": {
+          "creditsDelta": 140,
+          "reputationDelta": { "star_guild": 6 },
+          "headline": "商会清关周顺利展开，自由商船积极疏通内环物流积压。",
+          "outcomeText": "你顺手完成了一笔短途清关转运，获得 140 CR 佣金。"
+        }
+      }
+    ]
+  },
+  {
+    "id": "ev_red_star_conscription",
+    "category": "faction",
+    "trigger": "any",
+    "weight": 10,
+    "title": "红星佣兵团战时征召令",
+    "sender": "赤星武装堡垒指挥部",
+    "description": "红星佣兵团正在集结突击编队反制外围海盗，向附近自由佣兵发布紧急军需征召。",
+    "options": [
+      {
+        "id": "join_supply",
+        "label": "捐助医疗包支援前线",
+        "hint": "交出 医疗包 ×2 · 红星佣兵团好感 +20 · 奖励 220 CR",
+        "requireCommodity": { "commodityId": "medkit", "quantity": 2 },
+        "effect": {
+          "removeCommodity": { "commodityId": "medkit", "quantity": 2 },
+          "creditsDelta": 220,
+          "reputationDelta": { "red_star_mercs": 20 },
+          "headline": "红星佣兵团获批战地医疗补给，前线突击编队战备率大幅回升。",
+          "outcomeText": "红星指挥官对你刮目相看，当场结清 220 CR 军需溢价。"
+        }
+      },
+      {
+        "id": "accept_bounty_contract",
+        "label": "接下外围清剿先遣赏金",
+        "hint": "立即收益 +120 CR · 50% 概率遭遇 1 艘海盗伏击",
+        "effect": {
+          "creditsDelta": 120,
+          "reputationDelta": { "red_star_mercs": 10 },
+          "headline": "独立武装舰船响应红星征召，负责巡逻南部危险航道。",
+          "outcomeText": "先行拨付的 120 CR 战备津贴已入账，航道暂未发现异常。"
+        },
+        "riskChance": 0.5,
+        "riskEffect": {
+          "creditsDelta": 120,
+          "reputationDelta": { "red_star_mercs": 14 },
+          "spawnPirateAmbush": 1,
+          "headline": "红星巡逻线触发海盗诱饵！游荡掠夺艇已朝你逼近。",
+          "outcomeText": "刚收到 120 CR 津贴，雷达上就出现了一艘偷袭的海盗轻艇！"
+        }
+      },
+      {
+        "id": "decline_call",
+        "label": "保持中立并婉拒征召",
+        "hint": "无损失 · 无好感变化",
+        "effect": {
+          "headline": "红星佣兵团继续独自推进清剿行动。",
+          "outcomeText": "你礼貌关闭了军事频道，继续专注自身航程。"
+        }
+      }
+    ]
+  },
+  {
+    "id": "ev_pirate_station_raid",
+    "category": "faction",
+    "trigger": "space",
+    "weight": 10,
+    "title": "海盗大舰队突袭警报",
+    "sender": "星域应急防御网",
+    "description": "一支流窜海盗突击队正试图劫掠星际商会外围补给线，附近友军发布全频段驰援呼叫！",
+    "options": [
+      {
+        "id": "intercept_raiders",
+        "label": "立即拦截海盗前锋",
+        "hint": "刷出 2 艘海盗 · 三大派系好感 +12 · 预付赏金 +260 CR",
+        "effect": {
+          "creditsDelta": 260,
+          "reputationDelta": { "star_guild": 12, "free_miners": 8, "red_star_mercs": 8 },
+          "spawnPirateAmbush": 2,
+          "headline": "星海猎人主动迎击海盗突袭分队，星域防御网记下重大功勋！",
+          "outcomeText": "先期赏金 260 CR 到账，2 艘海盗突击艇已锁定你的位置！"
+        }
+      },
+      {
+        "id": "salvage_wreckage",
+        "label": "远离战火趁乱打捞残骸",
+        "hint": "拾获 1 件随机基础模块（离子推进器） · 星际商会好感 -6",
+        "effect": {
+          "grantModuleId": "thruster_ion",
+          "reputationDelta": { "star_guild": -6 },
+          "headline": "海盗袭扰后航道散落大量碎片，部分拾荒者优先抢收了漂浮部件。",
+          "outcomeText": "你从战区边缘抢先打捞到 1 台完好的离子推进器。"
+        }
+      }
+    ]
+  },
+  {
+    "id": "ev_outer_tech_breakthrough",
+    "category": "faction",
+    "trigger": "any",
+    "weight": 10,
+    "title": "外环军工技术突破",
+    "sender": "天穹军工实验室",
+    "description": "星际商会与工匠联合体完成了高能模块批量封装测试，宣布开放 120 秒限时特惠配额！",
+    "options": [
+      {
+        "id": "claim_discount",
+        "label": "申请军工采购特惠券",
+        "hint": "花费 100 CR · 商会配件商店享 5 折优惠（120秒）",
+        "requireCredits": 100,
+        "effect": {
+          "creditsDelta": -100,
+          "reputationDelta": { "star_guild": 8 },
+          "modifier": {
+            "kind": "rare_module_sale",
+            "label": "星际商会配件 5 折特惠",
+            "factionId": "star_guild",
+            "durationSec": 120,
+            "moduleDiscount": 0.5
+          },
+          "headline": "天穹军工实验室宣布技术突破，星际商会空间站配件商店开启限时 5 折！",
+          "outcomeText": "120 秒内前往星际商会任意空间站购买稀有模块均可享半价！"
+        }
+      },
+      {
+        "id": "sponsor_prototype",
+        "label": "投资 320 CR 直接买断原型件",
+        "hint": "花费 320 CR · 立即获得 能量护盾发生器 ×1",
+        "requireCredits": 320,
+        "effect": {
+          "creditsDelta": -320,
+          "grantModuleId": "shield_gen",
+          "reputationDelta": { "star_guild": 10 },
+          "headline": "实验室将首批高能护盾原型件交付给核心赞助舰长。",
+          "outcomeText": "1 座「能量护盾发生器」已直接存入你的飞船模块仓库。"
+        }
+      },
+      {
+        "id": "ignore_tech",
+        "label": "暂不采购，记录新闻动态",
+        "hint": "无花费",
+        "effect": {
+          "headline": "外环军工新技术发布引起各派系高度关注。",
+          "outcomeText": "你保存了技术公报，留作后续改装参考。"
+        }
+      }
+    ]
+  },
+  {
+    "id": "ev_diplomatic_summit_shadow",
+    "category": "faction",
+    "trigger": "any",
+    "weight": 9,
+    "title": "外交峰会暗流",
+    "sender": "加密政要专递",
+    "description": "星际商会与自由矿工代表正在举行秘密矿税峰会，一份涉及红星佣兵团边界部署的密电意外落入你的截获频段。",
+    "options": [
+      {
+        "id": "escort_summit",
+        "label": "将密电呈交峰会并协助护航",
+        "hint": "星际商会与自由矿工好感各 +12 · 双方关系 +14",
+        "effect": {
+          "reputationDelta": { "star_guild": 12, "free_miners": 12 },
+          "npcRelationDelta": { "factionA": "star_guild", "factionB": "free_miners", "delta": 14 },
+          "headline": "峰会护航截获泄密隐患，星际商会与自由矿工联合公报深化互信。",
+          "outcomeText": "两大派系代表对你表示高度信任，关系明显回暖。"
+        }
+      },
+      {
+        "id": "leak_cable",
+        "label": "高价泄露密电挑起派系猜忌",
+        "hint": "收益 +340 CR · 星际商会与红星佣兵团关系 -25",
+        "effect": {
+          "creditsDelta": 340,
+          "npcRelationDelta": { "factionA": "star_guild", "factionB": "red_star_mercs", "delta": -25 },
+          "reputationDelta": { "star_guild": -8 },
+          "headline": "神秘泄密电报引爆舆论！星际商会与红星佣兵团边界紧张度骤升。",
+          "outcomeText": "匿名买家支付了 340 CR 情报费，星域火药味瞬间浓烈。"
+        }
+      }
+    ]
+  },
+  {
+    "id": "ev_warzone_refugee_tide",
+    "category": "faction",
+    "trigger": "any",
+    "weight": 10,
+    "title": "战区难民补给潮",
+    "sender": "人道主义救援信标",
+    "description": "边境摩擦导致一批无武装运输船滞留中环星带，急需燃料电池与医疗包脱离危险区。",
+    "options": [
+      {
+        "id": "donate_fuel",
+        "label": "无偿捐赠燃料电池 ×2",
+        "hint": "交出 燃料电池 ×2 · 三大派系好感各 +12",
+        "requireCommodity": { "commodityId": "fuel_cell", "quantity": 2 },
+        "effect": {
+          "removeCommodity": { "commodityId": "fuel_cell", "quantity": 2 },
+          "reputationDelta": { "free_miners": 12, "star_guild": 12, "red_star_mercs": 12 },
+          "headline": "星海义举！滞留民船获得无偿燃料援助，安全撤离摩擦带。",
+          "outcomeText": "全星域广播播报了你的义举，所有派系好感大幅上升。"
+        }
+      },
+      {
+        "id": "fund_evacuation",
+        "label": "出资 150 CR 协助雇佣护航",
+        "hint": "花费 150 CR · 自由矿工与星际商会好感各 +10",
+        "requireCredits": 150,
+        "effect": {
+          "creditsDelta": -150,
+          "reputationDelta": { "free_miners": 10, "star_guild": 10 },
+          "headline": "多艘平民运输船在资助护航下顺利返回安全航道。",
+          "outcomeText": "虽然花费了 150 CR，但各大港口都记下了你的善意。"
+        }
+      },
+      {
+        "id": "pass_by",
+        "label": "记录坐标后继续赶路",
+        "hint": "无花费 · 获赠 废金属 ×1",
+        "effect": {
+          "grantCommodity": { "commodityId": "scrap_metal", "quantity": 1 },
+          "headline": "战区难民船队正缓慢向内环空间站转移。",
+          "outcomeText": "你在脱离前顺手回收了 1 单位漂浮废金属。"
+        }
+      }
+    ]
+  },
+  {
+    "id": "ev_guild_express_convoy",
+    "category": "faction",
+    "trigger": "any",
+    "weight": 9,
+    "title": "商会特快物流招标",
+    "sender": "星际商会物流调度中心",
+    "description": "商会急需将一批精密脉冲芯片从主港转运至前哨，愿意向信誉良好的舰长开放临时外包合约。",
+    "options": [
+      {
+        "id": "invest_freight",
+        "label": "垫付 160 CR 押金承接转运",
+        "hint": "花费 160 CR · 获赠 脉冲芯片 ×3（市价远超押金）· 商会好感 +10",
+        "requireCredits": 160,
+        "effect": {
+          "creditsDelta": -160,
+          "grantCommodity": { "commodityId": "pulse_chip", "quantity": 3 },
+          "reputationDelta": { "star_guild": 10 },
+          "headline": "星际商会特快批次顺利装船，核心星域精密芯片供给趋稳。",
+          "outcomeText": "3 单位脉冲芯片已装入你的货舱，转手卖出即可净赚一笔！"
+        }
+      },
+      {
+        "id": "recommend_miners",
+        "label": "转介自由矿工船队承运",
+        "hint": "自由矿工好感 +8 · 星际商会好感 +5",
+        "effect": {
+          "reputationDelta": { "free_miners": 8, "star_guild": 5 },
+          "headline": "商会与矿工行会联合承运精密物资，内环物流效率提升。",
+          "outcomeText": "两家派系对你的牵线搭桥表示感谢。"
+        }
+      }
+    ]
+  },
+  {
+    "id": "ev_escape_pod_sos",
+    "category": "encounter",
+    "trigger": "space",
+    "weight": 12,
+    "title": "漂流逃生舱求救信号",
+    "sender": "微弱短波信标",
+    "description": "雷达捕捉到一个受损的民用逃生舱在真空中缓慢自旋，舱内一名商会工程师正在反复发送求救脉冲。",
+    "options": [
+      {
+        "id": "rescue_free",
+        "label": "免费牵引救援并送往安全点",
+        "hint": "星际商会好感 +15 · 获得 180 CR 谢礼",
+        "effect": {
+          "creditsDelta": 180,
+          "reputationDelta": { "star_guild": 15 },
+          "headline": "失踪商会工程师获救归港，公开致谢无名救援舰长。",
+          "outcomeText": "获救工程师慷慨支付了 180 CR 救援答谢金。"
+        }
+      },
+      {
+        "id": "demand_ransom",
+        "label": "索要高额打捞赎金",
+        "hint": "收益 +320 CR · 星际商会好感 -12",
+        "effect": {
+          "creditsDelta": 320,
+          "reputationDelta": { "star_guild": -12 },
+          "headline": "一名获救工程师控诉遭遇天价“太空拖船费”。",
+          "outcomeText": "你强行收下了 320 CR 赎金，但商会港口对你的风评有所下滑。"
+        }
+      },
+      {
+        "id": "sell_black_market",
+        "label": "搜刮逃生舱物资并转交黑市",
+        "hint": "获得 违禁火药 ×2 + 120 CR · 三大派系好感 -8",
+        "effect": {
+          "creditsDelta": 120,
+          "grantCommodity": { "commodityId": "contraband_powder", "quantity": 2 },
+          "reputationDelta": { "free_miners": -8, "star_guild": -8, "red_star_mercs": -8 },
+          "headline": "深空出现神秘黑市人口与物资转运传闻，正统派系提高警戒。",
+          "outcomeText": "你搜刮了逃生舱备用货格，获得 2 单位违禁火药与 120 CR。"
+        }
+      }
+    ]
+  },
+  {
+    "id": "ev_encrypted_warp_beacon",
+    "category": "encounter",
+    "trigger": "space",
+    "weight": 11,
+    "title": "未知加密跃迁信标",
+    "sender": "无识别码深空信标",
+    "description": "航线前方漂浮着一座上世纪遗留的加密导航信标，外部接口仍闪烁着残余军用电容微光。",
+    "options": [
+      {
+        "id": "hack_beacon",
+        "label": "冒险接入总线破解加密数据",
+        "hint": "65% 获 纳米维修舱 ×1 · 35% 触发 2 艘海盗埋伏",
+        "effect": {
+          "grantModuleId": "repair_bay",
+          "headline": "神秘深空信标成功解密，一座军用储备仓自动弹出稀有组件！",
+          "outcomeText": "破解成功！你从信标暗格中回收了 1 套「纳米维修舱」。"
+        },
+        "riskChance": 0.35,
+        "riskEffect": {
+          "spawnPirateAmbush": 2,
+          "headline": "加密信标实为海盗陷阱！2 艘伏击舰艇从陨石阴影扑出！",
+          "outcomeText": "警报大作！这是海盗设下的钓鱼信标，2 艘劫掠艇已逼近！"
+        }
+      },
+      {
+        "id": "salvage_casing",
+        "label": "稳妥拆解外壳废金属",
+        "hint": "无风险 · 获 废金属 ×3 + 90 CR",
+        "effect": {
+          "creditsDelta": 90,
+          "grantCommodity": { "commodityId": "scrap_metal", "quantity": 3 },
+          "headline": "拾荒者安全拆解了一座失效的旧时代跃迁信标。",
+          "outcomeText": "你安全回收了 3 单位废金属与 90 CR 电容残值。"
+        }
+      }
+    ]
+  },
+  {
+    "id": "ev_wandering_prototype_trader",
+    "category": "encounter",
+    "trigger": "any",
+    "weight": 11,
+    "title": "游商兜售实验原型件",
+    "sender": "匿名游商穿梭机",
+    "description": "一名自称前军工试飞员的游商向你私聊兜售一只未拆封的原型武器箱，只收现金不退不换。",
+    "options": [
+      {
+        "id": "gamble_prototype",
+        "label": "花费 180 CR 盲盒赌一把",
+        "hint": "60% 得 重型磁轨炮 ×1 · 40% 只拿到 废铁装甲块 ×1",
+        "requireCredits": 180,
+        "effect": {
+          "creditsDelta": -180,
+          "grantModuleId": "weapon_railgun",
+          "headline": "黑市传说！一位舰长以地板价淘到了军工级重型磁轨炮原型！",
+          "outcomeText": "开箱大吉！箱内竟是一门崭新的「重型磁轨炮」（价值 280 CR）！"
+        },
+        "riskChance": 0.4,
+        "riskEffect": {
+          "creditsDelta": -180,
+          "grantModuleId": "hull_scrap",
+          "headline": "深空游商再次兜售劣质改装箱后迅速跃迁逃离。",
+          "outcomeText": "拆开包装才发现里面只有 1 块廉价「废铁装甲块」，游商早已溜之大吉。"
+        }
+      },
+      {
+        "id": "buy_safe_scatter",
+        "label": "稳妥议价收购近距散弹炮（150 CR）",
+        "hint": "花费 150 CR · 必得 近距散弹炮 ×1",
+        "requireCredits": 150,
+        "effect": {
+          "creditsDelta": -150,
+          "grantModuleId": "weapon_scatter",
+          "headline": "游商以折扣价成交了一批常规近距武器存货。",
+          "outcomeText": "验货无误，1 门「近距散弹炮」已安全放入模块仓库。"
+        }
+      },
+      {
+        "id": "reject_trader",
+        "label": "拒绝交易",
+        "hint": "无花费",
+        "effect": {
+          "headline": "可疑游商穿梭机在拒绝交易后关闭应答器离去。",
+          "outcomeText": "你没有冒险花钱，继续保持警惕。"
+        }
+      }
+    ]
+  },
+  {
+    "id": "ev_customs_contraband_check",
+    "category": "encounter",
+    "trigger": "space",
+    "weight": 10,
+    "title": "星际巡检突击抽查",
+    "sender": "星际联合巡检艇",
+    "description": "一艘高频扫描巡检艇拦在航道前方，要求立刻接受货舱违禁品扫描与航行许可核查！",
+    "requireContraband": true,
+    "options": [
+      {
+        "id": "pay_fine",
+        "label": "配合审查并缴纳罚款（140 CR）",
+        "hint": "花费 140 CR · 没收违禁火药 ×1 · 星际商会好感 +6",
+        "requireCredits": 140,
+        "effect": {
+          "creditsDelta": -140,
+          "removeCommodity": { "commodityId": "contraband_powder", "quantity": 1 },
+          "reputationDelta": { "star_guild": 6 },
+          "headline": "星际巡检组完成违禁品清缴，航道秩序保持稳定。",
+          "outcomeText": "你主动交出 1 单位违禁火药并缴纳 140 CR 罚款，平安放行。"
+        }
+      },
+      {
+        "id": "bribe_inspector",
+        "label": "私下塞一笔封口费（90 CR）",
+        "hint": "花费 90 CR · 保留所有货物 · 30% 概率被当场识破引来海盗/悬赏追击",
+        "requireCredits": 90,
+        "effect": {
+          "creditsDelta": -90,
+          "headline": "巡检艇在例行盘查后迅速撤离航道。",
+          "outcomeText": "巡检官心照不宣地关闭了深层扫描仪，你的货物完好无损。"
+        },
+        "riskChance": 0.3,
+        "riskEffect": {
+          "creditsDelta": -90,
+          "reputationDelta": { "star_guild": -14, "free_miners": -6 },
+          "spawnPirateAmbush": 1,
+          "headline": "贿赂败露！巡检频道发出强力追截通缉信号！",
+          "outcomeText": "对方拒绝贿赂并发出通缉，附近赏金猎人正朝你包抄！"
+        }
+      },
+      {
+        "id": "breakout_run",
+        "label": "关闭应答器强行突围",
+        "hint": "星际商会好感 -12 · 保留全部货物 · 刷出 1 艘追击敌舰",
+        "effect": {
+          "reputationDelta": { "star_guild": -12 },
+          "spawnPirateAmbush": 1,
+          "headline": "一艘涉嫌携带违禁品的飞船强行突破巡检封锁线！",
+          "outcomeText": "你猛踩推力甩开封锁网，保住了货物，但追击舰艇已紧咬而来！"
+        }
+      }
+    ]
+  },
+  {
+    "id": "ev_solar_magnetic_storm",
+    "category": "encounter",
+    "trigger": "space",
+    "weight": 10,
+    "title": "星域太阳磁暴预警",
+    "sender": "恒星气象观测站",
+    "description": "主序星突发耀斑抛射，高能粒子流即将席卷全星域！护盾充能将受干扰，但罕见矿脉与残骸精炼率暴涨。",
+    "options": [
+      {
+        "id": "ride_storm",
+        "label": "校准采集器迎暴航行",
+        "hint": "90秒内全图护盾充能减半（50%），但掉落/拾荒稀有收益翻倍（2x）",
+        "effect": {
+          "modifier": {
+            "kind": "solar_storm",
+            "label": "太阳磁暴（护盾充能 50% · 稀有产出 2x）",
+            "durationSec": 90,
+            "shieldRechargeMultiplier": 0.5,
+            "rareDropMultiplier": 2.0
+          },
+          "headline": "强太阳磁暴横扫星域！护盾充能速率减半，但深空高能矿脉产量翻倍！",
+          "outcomeText": "已激活磁暴共振采集协议：未来 90 秒护盾充能减半，拾荒/爆率翻倍。"
+        }
+      },
+      {
+        "id": "calibrate_shield",
+        "label": "耗资 100 CR 强化磁盾滤网",
+        "hint": "花费 100 CR · 免受磁暴减益并获得 脉冲芯片 ×1",
+        "requireCredits": 100,
+        "effect": {
+          "creditsDelta": -100,
+          "grantCommodity": { "commodityId": "pulse_chip", "quantity": 1 },
+          "headline": "经验丰富的老船长在太阳磁暴中加装脉冲滤网并顺势收集晶核。",
+          "outcomeText": "滤网成功吸收了过剩电磁脉冲，顺带凝结出 1 枚脉冲芯片。"
+        }
+      }
+    ]
+  },
+  {
+    "id": "ev_bankrupt_captain_wingman",
+    "category": "encounter",
+    "trigger": "any",
+    "weight": 9,
+    "title": "破产船长廉价转让僚机",
+    "sender": "港口公共频道",
+    "description": "一位欠下巨额船坞维修费的老船长准备解散编队，愿以极低转让费把忠诚的护航僚机托付给你。",
+    "options": [
+      {
+        "id": "hire_discounted_wingman",
+        "label": "支付 160 CR 接手护航僚机",
+        "hint": "花费 160 CR · 直接获得 1 架「商队护航艇」僚机（需编队未满）",
+        "requireCredits": 160,
+        "requireHullNotFullWingmen": true,
+        "effect": {
+          "creditsDelta": -160,
+          "spawnWingmanBlueprintId": "convoy_escort",
+          "headline": "破产老船长的护航艇正式转入新编队服役！",
+          "outcomeText": "1 架完好的护航僚机已加入你的编队！记得按时支付周期佣金。"
+        }
+      },
+      {
+        "id": "lend_repair_cash",
+        "label": "资助他 100 CR 渡过难关",
+        "hint": "花费 100 CR · 自由矿工好感 +14 · 获赠 货舱模块 ×1",
+        "requireCredits": 100,
+        "effect": {
+          "creditsDelta": -100,
+          "reputationDelta": { "free_miners": 14 },
+          "grantModuleId": "cargo_pod",
+          "headline": "老船长获无息资助重整旗鼓，赠出备用扩展货舱以表谢意。",
+          "outcomeText": "老船长感动不已，把拆下的 1 座「扩展货舱」装进了你的仓库。"
+        }
+      },
+      {
+        "id": "decline_captain",
+        "label": "编队暂无需求，礼貌谢绝",
+        "hint": "无花费",
+        "effect": {
+          "headline": "破产老船长继续在星站寻找下家。",
+          "outcomeText": "你祝他好运并关闭了频道。"
+        }
+      }
+    ]
+  },
+  {
+    "id": "ev_black_market_auction",
+    "category": "encounter",
+    "trigger": "any",
+    "weight": 10,
+    "title": "神秘黑市匿名拍卖会",
+    "sender": "暗网跃迁中继站",
+    "description": "暗网拍卖会正在低价抛售一批军工淘汰下来的核心防御件与高危弹药，仅限 1 轮出价。",
+    "options": [
+      {
+        "id": "bid_drone_bay",
+        "label": "210 CR 拍下微型无人机舱",
+        "hint": "花费 210 CR · 必得 微型无人机舱 ×1（原价 260 CR）",
+        "requireCredits": 210,
+        "effect": {
+          "creditsDelta": -210,
+          "grantModuleId": "drone_bay",
+          "headline": "暗网拍卖会传出成交记录，一套微型无人机舱流入深空。",
+          "outcomeText": "竞拍成功！1 座「微型无人机舱」已加密空投至你的仓库。"
+        }
+      },
+      {
+        "id": "bid_ram_prow",
+        "label": "130 CR 拍下重型撞角",
+        "hint": "花费 130 CR · 必得 重型撞角 ×1（原价 160 CR）",
+        "requireCredits": 130,
+        "effect": {
+          "creditsDelta": -130,
+          "grantModuleId": "ram_prow",
+          "headline": "暗网拍卖会成交了一批高强度战舰撞角部件。",
+          "outcomeText": "竞拍成功！1 具「重型撞角」已放入你的模块仓库。"
+        }
+      },
+      {
+        "id": "skip_auction",
+        "label": "退出暗网频道",
+        "hint": "无花费",
+        "effect": {
+          "headline": "黑市匿名拍卖会准时闭市。",
+          "outcomeText": "你切断了暗网连接，避免留下追踪记录。"
+        }
+      }
+    ]
+  },
+  {
+    "id": "ev_ancient_drifting_vault",
+    "category": "encounter",
+    "trigger": "space",
+    "weight": 9,
+    "title": "远古失落漂流货舱",
+    "sender": "主动声呐异常回波",
+    "description": "你在航道偏远侧发现一座覆满星尘的旧纪元保险货舱，锁扣已经锈蚀但核能印记仍完整。",
+    "options": [
+      {
+        "id": "pry_vault",
+        "label": "激光切割强行撬开舱门",
+        "hint": "70% 得 180 CR + 微型裂变堆 ×1 · 30% 引来 1 艘海盗抢夺",
+        "effect": {
+          "creditsDelta": 180,
+          "grantModuleId": "reactor_mini",
+          "headline": "拾荒者打开了一座旧纪元保险货舱，回收大量核能配件！",
+          "outcomeText": "切割顺利！你在货舱内找到 180 CR 旧币与 1 座「微型裂变堆」。"
+        },
+        "riskChance": 0.3,
+        "riskEffect": {
+          "creditsDelta": 120,
+          "spawnPirateAmbush": 1,
+          "headline": "强切激光闪光引来了附近游荡的海盗劫掠艇！",
+          "outcomeText": "虽然摸出了 120 CR，但切割火光暴露了坐标，海盗扑过来了！"
+        }
+      },
+      {
+        "id": "scan_and_mark",
+        "label": "标记坐标卖给自由矿工打捞队",
+        "hint": "无风险 · 收益 +140 CR · 自由矿工好感 +8",
+        "effect": {
+          "creditsDelta": 140,
+          "reputationDelta": { "free_miners": 8 },
+          "headline": "自由矿工打捞队根据匿名坐标成功回收一处旧纪元遗迹。",
+          "outcomeText": "矿工行会爽快支付了 140 CR 坐标信息费。"
+        }
+      }
+    ]
+  }
+]

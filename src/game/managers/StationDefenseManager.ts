@@ -1,10 +1,10 @@
 import Phaser from 'phaser';
 import { applyPlayerStationSiegeDamage } from '../../core/ambitions';
-import { HOSTILE_RELATION_THRESHOLD, isHostilePair } from '../../core/diplomacy';
+import { checkPlayerIff, isHostilePair } from '../../core/diplomacy';
 import { eventBus } from '../../core/eventBus';
 import { PLAYER_BASE_FACTION_ID } from '../../core/playerBase';
 import { STATION_SAFE_ZONE_RADIUS } from '../../core/sectorZones';
-import type { DiplomacyStanding, PlayerState, StationState } from '../../core/types';
+import type { DiplomacyStanding, PlayerFactionDiplomacy, PlayerState, StationState } from '../../core/types';
 import type { ShipEntity } from '../entities/ShipEntity';
 import type { CombatCallbacks, CombatManager } from './CombatManager';
 
@@ -40,6 +40,7 @@ export class StationDefenseManager {
     diplomacy: Readonly<Record<string, Readonly<Record<string, DiplomacyStanding>>>>,
     playerReputation: Readonly<Record<string, number>>,
     isAggroPlayer: (shipId: string) => boolean,
+    playerDiplomacy?: Readonly<Record<string, PlayerFactionDiplomacy>>,
   ): void {
     for (const station of stations) {
       if ((station.garrisonStrength ?? 100) <= 0) continue;
@@ -59,6 +60,7 @@ export class StationDefenseManager {
           ship.faction === 'pirate' ||
           isHostilePair(station.factionId, shipFac, diplomacy, {
             playerReputation,
+            playerDiplomacy,
             aggroPlayer: isAggroPlayer(ship.shipId),
           });
         if (hostile) {
@@ -107,17 +109,15 @@ export class StationDefenseManager {
         proj.hitCells.add(key);
         if (!proj.piercing) proj.deactivate();
 
-        const rep = playerState.reputation[st.factionId] ?? 0;
-        if (rep > HOSTILE_RELATION_THRESHOLD) {
-          const nextRep = Math.max(-100, rep - 15);
-          playerState.reputation[st.factionId] = nextRep;
-          const lastWarn = this.provokeCooldowns.get(st.id) ?? 0;
-          if (nowMs - lastWarn >= 1200) {
-            this.provokeCooldowns.set(st.id, nowMs);
-            eventBus.emit('ui:toast', {
-              message: `火力命中【${st.name}】！派系声望 -15（当前 ${Math.round(nextRep)}）`,
-              level: 'warning',
-            });
+        const iff = checkPlayerIff(
+          { combatFaction: 'station', factionId: st.factionId },
+          playerState.reputation,
+          playerState.playerDiplomacy,
+        );
+        if (!iff.canHarm) {
+          combat.emitIffDeflectSpark(proj.x, proj.y);
+          if (proj.owner === 'player' && iff.blockedByIff) {
+            combat.maybeEmitIffWarning(nowMs);
           }
           break;
         }

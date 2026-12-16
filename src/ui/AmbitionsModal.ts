@@ -48,6 +48,7 @@ export class AmbitionsModal {
 
     this.root.querySelector('[data-action="close"]')?.addEventListener('click', () => this.toggle(false));
     window.addEventListener('keydown', this.handleKeyDown);
+    this.root.addEventListener('pointerdown', (e) => e.stopPropagation());
 
     this.unsubscribers.push(
       eventBus.on('ambitions:update', (snap) => {
@@ -55,6 +56,9 @@ export class AmbitionsModal {
         if (this.isOpen) this.render();
       }),
       eventBus.on('ambitions:toggle', () => this.toggle()),
+      eventBus.on('modal:close-active', () => {
+        if (this.isOpen) this.toggle(false);
+      }),
       eventBus.on('ambition:achieved', (payload) => this.showCelebration(payload)),
       eventBus.on('dock:open', () => this.toggle(false)),
       eventBus.on('game:load-save', () => this.hideAll()),

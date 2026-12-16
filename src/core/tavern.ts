@@ -52,6 +52,15 @@ function clonePlayer(player: PlayerState): PlayerState {
       : {}),
     ...(player.tradeCharterStationIds ? { tradeCharterStationIds: [...player.tradeCharterStationIds] } : {}),
     ...(player.achievedAmbitions ? { achievedAmbitions: [...player.achievedAmbitions] } : {}),
+    ...(player.savedBlueprints
+      ? { savedBlueprints: player.savedBlueprints.map((bp) => ({ ...bp, cells: bp.cells.map((c) => ({ ...c })) })) }
+      : {}),
+    ...(player.playerDiplomacy
+      ? { playerDiplomacy: Object.fromEntries(Object.entries(player.playerDiplomacy).map(([k, v]) => [k, { ...v }])) }
+      : {}),
+    ...(player.activeEventModifiers
+      ? { activeEventModifiers: player.activeEventModifiers.map((m) => ({ ...m })) }
+      : {}),
   };
 }
 

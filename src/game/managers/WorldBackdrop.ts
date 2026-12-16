@@ -5,6 +5,7 @@ export class WorldBackdrop {
   private readonly scene: Phaser.Scene;
   private readonly minZoom: number;
   private readonly starFar: Phaser.GameObjects.TileSprite;
+  private readonly abyssLayer: Phaser.GameObjects.TileSprite;
   private readonly nebulaA: Phaser.GameObjects.TileSprite;
   private readonly nebulaB: Phaser.GameObjects.TileSprite;
   private readonly starMid: Phaser.GameObjects.TileSprite;
@@ -22,6 +23,11 @@ export class WorldBackdrop {
     const cy = cam.height * 0.5;
 
     this.starFar = scene.add.tileSprite(cx, cy, width, height, ASSET_KEYS.starsFar).setScrollFactor(0).setDepth(-100);
+    this.abyssLayer = scene.add
+      .tileSprite(cx, cy, width, height, ASSET_KEYS.abyssSilhouette)
+      .setScrollFactor(0)
+      .setDepth(-99.8)
+      .setAlpha(0.75);
     this.nebulaA = scene.add
       .tileSprite(cx, cy, width, height, ASSET_KEYS.nebulaIndigo)
       .setScrollFactor(0)
@@ -52,15 +58,17 @@ export class WorldBackdrop {
     const h = gameSize.height / this.minZoom + 96;
     const cx = gameSize.width * 0.5;
     const cy = gameSize.height * 0.5;
-    for (const layer of [this.starFar, this.nebulaA, this.nebulaB, this.starMid, this.starNear]) {
+    for (const layer of [this.starFar, this.abyssLayer, this.nebulaA, this.nebulaB, this.starMid, this.starNear]) {
       layer.setPosition(cx, cy);
       layer.setSize(w, h);
     }
   }
 
   update(scrollX: number, scrollY: number): void {
-    this.starFar.tilePositionX = scrollX * 0.1;
-    this.starFar.tilePositionY = scrollY * 0.1;
+    this.starFar.tilePositionX = scrollX * 0.08;
+    this.starFar.tilePositionY = scrollY * 0.08;
+    this.abyssLayer.tilePositionX = scrollX * 0.12 - 90;
+    this.abyssLayer.tilePositionY = scrollY * 0.12 + 40;
     this.nebulaA.tilePositionX = scrollX * 0.16 + 120;
     this.nebulaA.tilePositionY = scrollY * 0.16 + 80;
     this.nebulaB.tilePositionX = scrollX * 0.24 - 160;
@@ -74,6 +82,7 @@ export class WorldBackdrop {
   destroy(): void {
     this.scene.scale.off('resize', this.handleResize, this);
     this.starFar.destroy();
+    this.abyssLayer.destroy();
     this.nebulaA.destroy();
     this.nebulaB.destroy();
     this.starMid.destroy();

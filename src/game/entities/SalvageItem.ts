@@ -28,6 +28,7 @@ export class SalvageItem extends Phaser.GameObjects.Container {
   private readonly spinSpeed: number;
   private readonly halo: Phaser.GameObjects.Graphics;
   private readonly glint: Phaser.GameObjects.Image;
+  private readonly itemShadow: Phaser.GameObjects.Image | null;
   private readonly itemBody: Phaser.GameObjects.Container | Phaser.GameObjects.Image;
   private pulsePhase = Math.random() * Math.PI * 2;
   private ageSec = 0;
@@ -62,6 +63,8 @@ export class SalvageItem extends Phaser.GameObjects.Container {
       .setBlendMode(Phaser.BlendModes.ADD);
     this.add(this.glint);
 
+    this.itemShadow = this.createShadowBody(scene);
+    if (this.itemShadow) this.add(this.itemShadow);
     this.itemBody = this.createVisualBody(scene, glowColor);
     this.add(this.itemBody);
 
@@ -76,6 +79,22 @@ export class SalvageItem extends Phaser.GameObjects.Container {
       return def?.category === 'weapon' ? 0x38bdf8 : def?.category === 'shield' ? 0x22d3ee : parseColor(def?.color, 0x94a3b8);
     }
     return parseColor(this.payload.color, 0x38bdf8);
+  }
+
+  private createShadowBody(scene: Phaser.Scene): Phaser.GameObjects.Image | null {
+    const texKey =
+      this.payload.kind === 'module'
+        ? getOrBakeModuleTexture(scene, 'player', this.payload.itemId, 15)
+        : this.payload.kind === 'credits'
+          ? ASSET_KEYS.salvageCredit
+          : ASSET_KEYS.salvageCrate;
+    if (!scene.textures.exists(texKey)) return null;
+    const scale = this.payload.kind === 'module' ? 0.38 : this.payload.kind === 'credits' ? 0.82 : 0.78;
+    return scene.add
+      .image(2.6, 3.2, texKey)
+      .setScale(scale)
+      .setTint(0x020617)
+      .setAlpha(0.5);
   }
 
   private createVisualBody(scene: Phaser.Scene, color: number): Phaser.GameObjects.Container | Phaser.GameObjects.Image {
@@ -111,6 +130,7 @@ export class SalvageItem extends Phaser.GameObjects.Container {
     this.vy *= drag;
 
     this.itemBody.rotation += this.spinSpeed * dtSec;
+    if (this.itemShadow) this.itemShadow.rotation = this.itemBody.rotation;
 
     this.pulsePhase += dtSec * 3.8;
     const pulse = 0.9 + Math.sin(this.pulsePhase) * 0.12;

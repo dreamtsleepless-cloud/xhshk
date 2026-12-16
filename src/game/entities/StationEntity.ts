@@ -4,10 +4,12 @@ import { PLAYER_BASE_COLOR, PLAYER_BASE_FACTION_ID } from '../../core/playerBase
 import { STATION_SAFE_ZONE_RADIUS } from '../../core/sectorZones';
 import type { StationBeacon, StationRole, StationState } from '../../core/types';
 import { ASSET_KEYS } from '../ProceduralAssets';
+import { SHADOW_DIR_X, SHADOW_DIR_Y, type Quality25D, computeParallaxOffset } from '../visuals/Depth25D';
 import { resolveFactionPalette } from '../visuals/MetallicPalette';
 import {
-  getOrBakeStationHubTexture,
   getOrBakeStationRingTexture,
+  getOrBakeStationSpireTexture,
+  getOrBakeStationTrussTexture,
   getStationBeaconOffsets,
 } from '../visuals/StationTextureBaker';
 
@@ -15,10 +17,15 @@ export interface StationVisual {
   state: StationState;
   color: string;
   scale: number;
+  shadowLayer: Phaser.GameObjects.Container;
   outerRing: Phaser.GameObjects.Container;
-  innerRing: Phaser.GameObjects.Container;
+  midTrussLayer: Phaser.GameObjects.Container;
+  topSpireLayer: Phaser.GameObjects.Container;
+  shadowRingImage: Phaser.GameObjects.Image;
+  shadowHubImage: Phaser.GameObjects.Image;
   ringImage: Phaser.GameObjects.Image;
-  hubImage: Phaser.GameObjects.Image;
+  trussImage: Phaser.GameObjects.Image;
+  spireImage: Phaser.GameObjects.Image;
   navBeacons: Array<{ sprite: Phaser.GameObjects.Image; phaseOffset: number }>;
   label: Phaser.GameObjects.Text;
 }
@@ -74,17 +81,27 @@ export function createStationVisuals(
     drawSafeZoneCircle(scene, st.x, st.y);
 
     const root = scene.add.container(st.x, st.y).setDepth(10);
+    const shadowLayer = scene.add.container(SHADOW_DIR_X * 14, SHADOW_DIR_Y * 14);
     const outerRing = scene.add.container(0, 0);
-    const innerRing = scene.add.container(0, 0);
+    const midTrussLayer = scene.add.container(0, 0);
+    const topSpireLayer = scene.add.container(0, 0);
 
     const ringKey = getOrBakeStationRingTexture(scene, paletteId, role);
-    const hubKey = getOrBakeStationHubTexture(scene, paletteId, role);
+    const trussKey = getOrBakeStationTrussTexture(scene, paletteId, role);
+    const spireKey = getOrBakeStationSpireTexture(scene, paletteId, role);
+
+    const shadowRingImage = scene.add.image(0, 0, ringKey).setScale(scale).setTint(0x020617).setAlpha(0.55);
+    const shadowHubImage = scene.add.image(0, 0, spireKey).setScale(scale).setTint(0x020617).setAlpha(0.65);
+    shadowLayer.add([shadowRingImage, shadowHubImage]);
 
     const ringImage = scene.add.image(0, 0, ringKey).setScale(scale);
     outerRing.add(ringImage);
 
-    const hubImage = scene.add.image(0, 0, hubKey).setScale(scale);
-    innerRing.add(hubImage);
+    const trussImage = scene.add.image(0, 0, trussKey).setScale(scale);
+    midTrussLayer.add(trussImage);
+
+    const spireImage = scene.add.image(0, 0, spireKey).setScale(scale);
+    topSpireLayer.add(spireImage);
 
     const navBeacons: Array<{ sprite: Phaser.GameObjects.Image; phaseOffset: number }> = [];
     for (const spec of getStationBeaconOffsets(role, scale)) {
@@ -93,7 +110,7 @@ export function createStationVisuals(
         .setTint(spec.color)
         .setScale(0.75)
         .setBlendMode(Phaser.BlendModes.ADD);
-      innerRing.add(dot);
+      topSpireLayer.add(dot);
       navBeacons.push({ sprite: dot, phaseOffset: spec.phaseOffset });
     }
 
@@ -109,8 +126,23 @@ export function createStationVisuals(
       })
       .setOrigin(0.5, 0);
 
-    root.add([outerRing, innerRing, label]);
-    visuals.push({ state: st, color: colorHex, scale, outerRing, innerRing, ringImage, hubImage, navBeacons, label });
+    root.add([shadowLayer, outerRing, midTrussLayer, topSpireLayer, label]);
+    visuals.push({
+      state: st,
+      color: colorHex,
+      scale,
+      shadowLayer,
+      outerRing,
+      midTrussLayer,
+      topSpireLayer,
+      shadowRingImage,
+      shadowHubImage,
+      ringImage,
+      trussImage,
+      spireImage,
+      navBeacons,
+      label,
+    });
     beacons.push({
       id: st.id,
       name: st.name,
@@ -125,10 +157,27 @@ export function createStationVisuals(
   return { visuals, beacons };
 }
 
-export function updateStationVisuals(visuals: readonly StationVisual[], dtSec: number, timeMs: number): void {
+export function updateStationVisuals(
+  visuals: readonly StationVisual[],
+  dtSec: number,
+  timeMs: number,
+  camCenterX = 0,
+  camCenterY = 0,
+  quality: Quality25D = 'high',
+): void {
   const t = timeMs * 0.004;
   for (const st of visuals) {
-    st.outerRing.rotation += 0.14 * dtSec;
+    st.outerRing.rotation += 0.11 * dtSec;
+    st.shadowRingImage.rotation = st.outerRing.rotation;
+    st.shadowLayer.setVisible(quality !== 'off');
+
+    const off8 = computeParallaxOffset(st.state.x, st.state.y, camCenterX, camCenterY, 8, quality);
+    const off16 = computeParallaxOffset(st.state.x, st.state.y, camCenterX, camCenterY, 16, quality);
+    const off26 = computeParallaxOffset(st.state.x, st.state.y, camCenterX, camCenterY, 26, quality);
+    st.outerRing.setPosition(off8.x, off8.y);
+    st.midTrussLayer.setPosition(off16.x, off16.y);
+    st.topSpireLayer.setPosition(off26.x, off26.y);
+
     for (const b of st.navBeacons) {
       const blink = Math.sin(t + b.phaseOffset) > 0.2 ? 0.95 : 0.18;
       b.sprite.setAlpha(blink).setScale(blink > 0.5 ? 0.85 : 0.52);
@@ -152,8 +201,14 @@ export function syncStationVisualOwnership(
   const role: StationRole = nextState.stationType ?? 'capital';
   const paletteId = resolveFactionPalette('convoy', nextState.factionId);
   const scene = visual.ringImage.scene;
-  visual.ringImage.setTexture(getOrBakeStationRingTexture(scene, paletteId, role)).setScale(visual.scale);
-  visual.hubImage.setTexture(getOrBakeStationHubTexture(scene, paletteId, role)).setScale(visual.scale);
+  const ringKey = getOrBakeStationRingTexture(scene, paletteId, role);
+  const trussKey = getOrBakeStationTrussTexture(scene, paletteId, role);
+  const spireKey = getOrBakeStationSpireTexture(scene, paletteId, role);
+  visual.ringImage.setTexture(ringKey).setScale(visual.scale);
+  visual.shadowRingImage.setTexture(ringKey).setScale(visual.scale);
+  visual.trussImage.setTexture(trussKey).setScale(visual.scale);
+  visual.spireImage.setTexture(spireKey).setScale(visual.scale);
+  visual.shadowHubImage.setTexture(spireKey).setScale(visual.scale);
 
   visual.color = colorHex;
   visual.label.setText(`${nextState.name}\n[${factionLabel} · ${ROLE_TAG[role]}]`);

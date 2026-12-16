@@ -1,11 +1,12 @@
 import Phaser from 'phaser';
-import { isHostilePair } from '../../core/diplomacy';
+import { isHostilePair, type IffCheckResult } from '../../core/diplomacy';
 import { eventBus } from '../../core/eventBus';
 import { getModuleDef, getPowerEfficiency, shipGridToWorld, worldToShipGrid } from '../../core/shipGrid';
 import { TILE_SIZE, type CombatFaction, type DamageCellResult, type SoundKind } from '../../core/types';
 import { ASSET_KEYS } from '../ProceduralAssets';
 import { ProjectilePool, type Projectile } from '../entities/Projectile';
 import type { ShipEntity } from '../entities/ShipEntity';
+import { computeTurretAimAngle } from '../input/inputHelpers';
 import type { CombatEffects } from './CombatEffects';
 import { RammingHelper } from './RammingHelper';
 
@@ -27,6 +28,7 @@ export class CombatManager {
   private readonly cooldowns = new Map<string, number>();
   private readonly ramming = new RammingHelper();
   private effects?: CombatEffects;
+  private lastIffWarnMs = -99999;
 
   constructor(scene: Phaser.Scene, effects?: CombatEffects) {
     this.scene = scene;
@@ -63,7 +65,11 @@ export class CombatManager {
     this.pool.spawn(x, y, rotation, vx, vy, damage, range, owner, tint, { textureKey: ASSET_KEYS.projectileScatter });
   }
 
-  fireShipWeapons(ship: ShipEntity, nowMs: number): boolean {
+  fireShipWeapons(
+    ship: ShipEntity,
+    nowMs: number,
+    aimTargetWorld?: { x: number; y: number } | null,
+  ): boolean {
     if (ship.isDestroyed()) return false;
     const stats = ship.getStats();
     if (stats.weaponCells.length === 0) return false;
@@ -95,15 +101,21 @@ export class CombatManager {
       if (nowMs < (this.cooldowns.get(key) ?? 0)) continue;
 
       const muzzle = shipGridToWorld(ship.x, ship.y, ship.rotation, weapon.gx, weapon.gy, TILE_SIZE);
-      const fwdX = Math.sin(ship.rotation);
-      const fwdY = -Math.cos(ship.rotation);
+      const targetAngle = aimTargetWorld
+        ? Math.atan2(aimTargetWorld.y - muzzle.y, aimTargetWorld.x - muzzle.x) + Math.PI / 2
+        : undefined;
+      const baseAngle = aimTargetWorld
+        ? computeTurretAimAngle(ship.rotation, targetAngle, Math.PI * 0.42)
+        : ship.rotation;
+      const fwdX = Math.sin(baseAngle);
+      const fwdY = -Math.cos(baseAngle);
       const spawnX = muzzle.x + fwdX * (TILE_SIZE * 0.6);
       const spawnY = muzzle.y + fwdY * (TILE_SIZE * 0.6);
 
       for (let i = 0; i < pelletCount; i++) {
         const t = pelletCount === 1 ? 0 : i / (pelletCount - 1) - 0.5;
         const jitter = pelletCount > 1 ? (Math.random() - 0.5) * 0.04 : 0;
-        const angle = ship.rotation + t * spreadRad + jitter;
+        const angle = baseAngle + t * spreadRad + jitter;
         const dx = Math.sin(angle);
         const dy = -Math.cos(angle);
         this.pool.spawn(
@@ -124,6 +136,19 @@ export class CombatManager {
     return firedAny;
   }
 
+  emitIffDeflectSpark(x: number, y: number): void {
+    this.shieldSparkEmitter.emitParticleAt(x, y, 4);
+  }
+
+  maybeEmitIffWarning(nowMs: number): void {
+    if (nowMs - this.lastIffWarnMs < 4000) return;
+    this.lastIffWarnMs = nowMs;
+    eventBus.emit('ui:toast', {
+      message: 'IFF 安全锁已拦截对中立目标的误伤，如需攻击请前往外交面板手动宣战',
+      level: 'info',
+    });
+  }
+
   update(
     dtSec: number,
     deltaMs: number,
@@ -134,12 +159,25 @@ export class CombatManager {
     wingmen: readonly ShipEntity[] = [],
     nowMs: number = this.scene.time.now,
     isHostilePairFn?: (a: ShipEntity, b: ShipEntity) => boolean,
+    canPlayerHarmFn?: (target: ShipEntity) => IffCheckResult,
   ): void {
     this.pool.update(dtSec, deltaMs);
 
-    const resolveTargets = (proj: Projectile, targets: readonly ShipEntity[]): void => {
+    const resolveTargets = (proj: Projectile, targets: readonly ShipEntity[], checkIff = false): void => {
       for (const t of targets) {
         if (!proj.active || t.isDestroyed()) continue;
+        if (checkIff && (proj.owner === 'player' || proj.owner === 'wingman') && canPlayerHarmFn) {
+          const iff = canPlayerHarmFn(t);
+          if (!iff.canHarm) {
+            if (Math.hypot(proj.x - t.x, proj.y - t.y) <= t.getBoundingRadius() + 8) {
+              proj.deactivate();
+              this.emitIffDeflectSpark(proj.x, proj.y);
+              if (proj.owner === 'player' && iff.blockedByIff) this.maybeEmitIffWarning(nowMs);
+              return;
+            }
+            continue;
+          }
+        }
         if (proj.piercing) {
           this.tryPierceShip(proj, t, callbacks);
         } else if (this.tryHitShip(proj.x, proj.y, proj.damage, t, proj.owner, callbacks)) {
@@ -151,8 +189,8 @@ export class CombatManager {
 
     for (const proj of this.pool.getActive()) {
       if (proj.owner === 'player' || proj.owner === 'wingman') {
-        resolveTargets(proj, pirates);
-        if (proj.active) resolveTargets(proj, convoyShips);
+        resolveTargets(proj, pirates, false);
+        if (proj.active) resolveTargets(proj, convoyShips, true);
       } else if (proj.owner === 'pirate') {
         if (!playerShip.isDestroyed()) resolveTargets(proj, [playerShip]);
         if (proj.active) resolveTargets(proj, wingmen);

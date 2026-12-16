@@ -1,8 +1,10 @@
 import Phaser from 'phaser';
-import { applyPlayerDiplomacyImpact, computePriceHotspots, normalizeDiplomacyMatrix } from '../core/diplomacy';
+import { applyPlayerDiplomacyImpact, computePriceHotspots, normalizeDiplomacyMatrix, resolvePlayerFactionStanding } from '../core/diplomacy';
 import { getFactions } from '../core/economy';
 import { eventBus } from '../core/eventBus';
 import { BOSS_ZONE } from '../core/missions';
+import { recordPlayerWarLoss } from '../core/playerDiplomacy';
+import { createShipFromBlueprint } from '../core/shipGrid';
 import type { CombatFaction, DiplomacyStanding, FleetShipState, PlayerBaseState, PlayerState, PoiState, StationState, WorldFleet, WorldSimEvent, WorldSimState, WorldState } from '../core/types';
 import { createInitialWorldState, normalizeStationEconomy, removeFleetFromWorld, tickWorld } from '../core/worldSim';
 import { ShipEntity } from './entities/ShipEntity';
@@ -80,7 +82,7 @@ export class FleetDirector {
     }
     for (const fleetId of toRemove) this.worldState = removeFleetFromWorld(this.worldState, fleetId);
 
-    this.updateHydratedConvoys(dtSec, nowMs, playerShip, pirates, combat);
+    this.updateHydratedConvoys(dtSec, nowMs, playerShip, pirates, combat, playerState);
     renderConvoyChevrons(this.indicatorGraphics, playerShip, this.worldState.sim.fleets);
 
     this.starMapElapsedSec += dtSec;
@@ -120,6 +122,11 @@ export class FleetDirector {
       },
       ...(extraStarMap?.pois ? { pois: extraStarMap.pois } : {}),
       ...(extraStarMap?.playerBase ? { playerBase: extraStarMap.playerBase } : {}),
+      ...(playerState.playerDiplomacy ? { playerDiplomacy: playerState.playerDiplomacy } : {}),
+      playerCredits: playerState.credits,
+      playerCargo: { ...playerState.cargo },
+      simTimeSec: this.worldState.sim.simTimeSec,
+      ...(playerState.activeEventModifiers ? { activeEventModifiers: playerState.activeEventModifiers } : {}),
     });
   }
 
@@ -194,7 +201,14 @@ export class FleetDirector {
     }
   }
 
-  private updateHydratedConvoys(dtSec: number, nowMs: number, playerShip: ShipEntity, pirates: readonly ShipEntity[], combat: CombatManager): void {
+  private updateHydratedConvoys(
+    dtSec: number,
+    nowMs: number,
+    playerShip: ShipEntity,
+    pirates: readonly ShipEntity[],
+    combat: CombatManager,
+    playerState: PlayerState,
+  ): void {
     const stationMap = new Map(this.worldState.stations.map((s) => [s.id, s]));
     for (const fleet of this.worldState.sim.fleets) {
       if (!fleet.hydrated) continue;
@@ -204,8 +218,16 @@ export class FleetDirector {
       const lead = entries.find((e) => e.shipState.role === 'lead' && !e.entity.isDestroyed());
       const anchorX = lead ? lead.entity.x : fleet.x;
       const anchorY = lead ? lead.entity.y : fleet.y;
+      const standing = resolvePlayerFactionStanding(fleet.factionId, playerState.reputation, playerState.playerDiplomacy);
+      const hostileToPlayer = Boolean(fleet.aggroPlayer) || standing === 'war' || standing === 'hostile';
+      const alliedToPlayer = standing === 'allied' && Boolean(playerState.playerDiplomacy?.[fleet.factionId]?.militaryAlliance);
       for (const entry of entries) {
-        if (!entry.entity.isDestroyed()) steerConvoyShip(entry.entity, entry.shipState, anchorX, anchorY, targetStation, fleet.speed, Boolean(fleet.aggroPlayer), dtSec, nowMs, playerShip, pirates, combat);
+        if (!entry.entity.isDestroyed()) {
+          steerConvoyShip(
+            entry.entity, entry.shipState, anchorX, anchorY, targetStation, fleet.speed,
+            hostileToPlayer, dtSec, nowMs, playerShip, pirates, combat, alliedToPlayer,
+          );
+        }
       }
     }
   }
@@ -245,6 +267,7 @@ export class FleetDirector {
     if (!fleet) return;
     const destroyedMeta = fleet.ships.find((s) => s.id === ref.shipId);
     fleet.ships = fleet.ships.filter((s) => s.id !== ref.shipId);
+    recordPlayerWarLoss(playerState, fleet.factionId);
     this.applyDiplomacyImpact(playerState, 'destroy_convoy', fleet.factionId);
     if ((destroyedMeta?.role === 'lead' || fleet.ships.length === 0) && Object.values(fleet.cargo).some((q) => q > 0)) {
       salvage.spawnCargoLoot(ship.x, ship.y, fleet.cargo, 60);
@@ -275,6 +298,55 @@ export class FleetDirector {
       const name = this.factionNames.get(nearestFaction) ?? nearestFaction;
       eventBus.emit('ui:toast', { message: `协助 ${name} 清剿海盗，派系好感 +10`, level: 'info' });
     }
+  }
+
+  getWorldState(): WorldState {
+    this.syncHydratedShipsToWorld();
+    return this.worldState;
+  }
+
+  setWorldState(nextWorld: WorldState): void {
+    this.worldState = nextWorld;
+  }
+
+  clearFactionAggro(factionId: string): void {
+    for (const fleet of this.worldState.sim.fleets) {
+      if (fleet.factionId === factionId) fleet.aggroPlayer = false;
+    }
+  }
+
+  spawnAlliedPatrolSquad(factionId: string, nearX: number, nearY: number): void {
+    const homeStation = this.worldState.stations.find((s) => s.factionId === factionId) ?? this.worldState.stations[0];
+    if (!homeStation) return;
+    const fleetId = `ally_patrol_${this.worldState.sim.nextFleetSeq++}`;
+    const fleet: WorldFleet = {
+      id: fleetId,
+      factionId,
+      role: 'patrol',
+      x: nearX + 180,
+      y: nearY + 120,
+      vx: 0,
+      vy: 0,
+      speed: 135,
+      originStationId: homeStation.id,
+      targetStationId: homeStation.id,
+      cargo: {},
+      hydrated: false,
+      ships: [
+        { id: `${fleetId}_lead`, blueprintId: 'faction_vanguard', name: '盟军协防先锋', role: 'lead', cells: createShipFromBlueprint('faction_vanguard'), offsetX: 0, offsetY: 0 },
+        { id: `${fleetId}_escort`, blueprintId: 'convoy_escort', name: '盟军协防护卫', role: 'escort', cells: createShipFromBlueprint('convoy_escort'), offsetX: -75, offsetY: 65 },
+      ],
+    };
+    this.worldState.sim.fleets.push(fleet);
+    this.hydrateFleet(fleet);
+  }
+
+  pushStarMapSnapshot(
+    playerShip: ShipEntity,
+    playerState: PlayerState,
+    extraStarMap?: { pois?: PoiState[]; playerBase?: PlayerBaseState },
+  ): void {
+    this.emitStarMapUpdate(playerShip, playerState, extraStarMap);
   }
 
   syncStationState(station: StationState): void {

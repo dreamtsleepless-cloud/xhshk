@@ -1,3 +1,4 @@
+import type { BlueprintRestoreMode } from '../core/blueprints';
 import { getUsedCargoVolume } from '../core/economy';
 import { calculateShipStats, getModuleDef, getPowerEfficiency } from '../core/shipGrid';
 import type { HullTier, ModuleDefinition, PlacedModule, PlayerState } from '../core/types';
@@ -7,6 +8,7 @@ import {
   getValidPlacementCoords,
   resolvePlayerHullTier,
 } from '../core/workshop';
+import { WorkshopBlueprintPanel } from './WorkshopBlueprintPanel';
 import { getWorkshopModuleIconUrl } from './WorkshopModuleIcon';
 
 export interface WorkshopCallbacks {
@@ -14,10 +16,18 @@ export interface WorkshopCallbacks {
   onUninstall: (gx: number, gy: number) => void;
   onRepair: () => void;
   onUpgradeHull: () => void;
+  onSaveBlueprint: (name: string, overwriteId?: string) => void;
+  onDeleteBlueprint: (blueprintId: string) => void;
+  onRestoreBlueprint: (
+    blueprintId: string,
+    mode: BlueprintRestoreMode,
+    options?: { allowPartialPurchase?: boolean },
+  ) => void;
 }
 
 export interface WorkshopRenderOptions {
   canUpgradeHull?: boolean;
+  stationShopModuleIds?: readonly string[];
 }
 
 const CELL_SIZE_BY_TIER: Readonly<Record<HullTier, { lg: number; sm: number }>> = {
@@ -84,6 +94,7 @@ export class WorkshopView {
   private selectedModuleId: string | null = null;
   private inspectedPlaced: PlacedModule | null = null;
   private mode: 'install' | 'uninstall' = 'install';
+  private readonly blueprintPanel = new WorkshopBlueprintPanel();
 
   private updateInspector(el: HTMLElement, moduleId: string | null, placed?: PlacedModule): void {
     const def = moduleId ? getModuleDef(moduleId) : undefined;
@@ -138,6 +149,17 @@ export class WorkshopView {
     const repairQuote = calculateRepairQuote(player.shipCells);
 
     container.innerHTML = '';
+    this.blueprintPanel.render(
+      container,
+      player,
+      options.stationShopModuleIds ?? [],
+      {
+        onSaveBlueprint: callbacks.onSaveBlueprint,
+        onDeleteBlueprint: callbacks.onDeleteBlueprint,
+        onRestoreBlueprint: callbacks.onRestoreBlueprint,
+      },
+      () => this.render(container, player, callbacks, options),
+    );
     const layout = document.createElement('div');
     layout.className = 'workshop-layout';
 

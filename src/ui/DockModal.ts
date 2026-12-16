@@ -1,13 +1,20 @@
 import { captureStationForPlayer } from '../core/ambitions';
+import {
+  applyBlueprintRestore,
+  deleteShipBlueprint,
+  saveShipBlueprint,
+} from '../core/blueprints';
+import { normalizeDiplomacyMatrix } from '../core/diplomacy';
 import { getFactions, getUsedCargoVolume } from '../core/economy';
 import { eventBus } from '../core/eventBus';
 import { PLAYER_BASE_COLOR, PLAYER_BASE_FACTION_ID, applyFreeBaseRepair, clonePlayerBase } from '../core/playerBase';
 import { calculateShipStats } from '../core/shipGrid';
 import { getMaxWingmenForPlayer } from '../core/tavern';
-import type { DockKind, PlayerBaseState, PlayerState, StationState } from '../core/types';
+import type { DiplomacyRelation, DockKind, PlayerBaseState, PlayerState, StationState } from '../core/types';
 import {
   HULL_TIER_SPECS,
   canUpgradeHullAt,
+  getStationShopModules,
   installWarehouseModule,
   repairAllModules,
   resolvePlayerHullTier,
@@ -16,11 +23,12 @@ import {
 } from '../core/workshop';
 import { renderBaseConsoleTab } from './BaseConsoleView';
 import { renderBountyTab } from './BountyView';
+import { DiplomacyView, buildDiplomacyDataFromPlayer } from './DiplomacyView';
 import { renderMarketTab, renderShopTab } from './MarketView';
 import { renderTavernTab } from './TavernView';
 import { WorkshopView } from './WorkshopView';
 
-type DockTab = 'market' | 'workshop' | 'shop' | 'tavern' | 'bounty' | 'base';
+type DockTab = 'market' | 'workshop' | 'shop' | 'tavern' | 'bounty' | 'diplomacy' | 'base';
 
 export class DockModal {
   private readonly root: HTMLDivElement;
@@ -30,6 +38,7 @@ export class DockModal {
   private readonly bodyEl: HTMLDivElement;
   private readonly tabButtons: HTMLButtonElement[] = [];
   private readonly workshopView = new WorkshopView();
+  private readonly diplomacyView = new DiplomacyView();
   private readonly unsubscribers: Array<() => void> = [];
 
   private activeTab: DockTab = 'market';
@@ -38,6 +47,7 @@ export class DockModal {
   private playerBaseState: PlayerBaseState | null = null;
   private playerState: PlayerState | null = null;
   private knownStations: StationState[] = [];
+  private diplomacyMatrix: Record<string, Record<string, DiplomacyRelation>> = normalizeDiplomacyMatrix();
   private simTimeSec = 0;
   private repairTimer?: number;
 
@@ -62,6 +72,7 @@ export class DockModal {
           <button type="button" class="dock-tab" data-tab="shop">配件商店</button>
           <button type="button" class="dock-tab" data-tab="tavern">酒馆雇佣</button>
           <button type="button" class="dock-tab" data-tab="bounty">悬赏大厅</button>
+          <button type="button" class="dock-tab" data-tab="diplomacy">星域外交</button>
           <button type="button" class="dock-tab" data-tab="base" style="display:none">基地管理</button>
         </nav>
         <main class="dock-body" data-field="body"></main>
@@ -87,9 +98,18 @@ export class DockModal {
     });
 
     window.addEventListener('keydown', this.handleKeyDown);
+    this.root.addEventListener('pointerdown', (e) => e.stopPropagation());
     this.unsubscribers.push(
       eventBus.on('starmap:update', (snap) => {
         if (snap.stations.length > 0) this.knownStations = snap.stations;
+        this.diplomacyMatrix = snap.diplomacyMatrix;
+      }),
+      eventBus.on('dock:diplomacy-sync', ({ playerState, diplomacyMatrix, simTimeSec }) => {
+        if (!this.root.classList.contains('is-open')) return;
+        this.playerState = playerState;
+        this.diplomacyMatrix = diplomacyMatrix;
+        this.simTimeSec = simTimeSec;
+        this.render();
       }),
       eventBus.on('dock:open', ({ stationState, playerState, simTimeSec, dockKind, playerBase }) => {
         this.simTimeSec = simTimeSec ?? 0;
@@ -118,6 +138,15 @@ export class DockModal {
             : {}),
           ...(playerState.tradeCharterStationIds ? { tradeCharterStationIds: [...playerState.tradeCharterStationIds] } : {}),
           ...(playerState.achievedAmbitions ? { achievedAmbitions: [...playerState.achievedAmbitions] } : {}),
+          ...(playerState.savedBlueprints
+            ? { savedBlueprints: playerState.savedBlueprints.map((bp) => ({ ...bp, cells: bp.cells.map((c) => ({ ...c })) })) }
+            : {}),
+          ...(playerState.playerDiplomacy
+            ? { playerDiplomacy: Object.fromEntries(Object.entries(playerState.playerDiplomacy).map(([k, v]) => [k, { ...v }])) }
+            : {}),
+          ...(playerState.activeEventModifiers
+            ? { activeEventModifiers: playerState.activeEventModifiers.map((m) => ({ ...m })) }
+            : {}),
         };
         this.activeTab = this.dockKind === 'player_base' ? 'base' : 'market';
         this.root.classList.add('is-open');
@@ -127,6 +156,21 @@ export class DockModal {
       eventBus.on('game:load-save', this.forceHide),
       eventBus.on('game:restart', this.forceHide),
       eventBus.on('game:reset-save', this.forceHide),
+      eventBus.on('modal:close-active', () => {
+        if (this.root.classList.contains('is-open')) this.close();
+      }),
+      eventBus.on('modal:tab-step', ({ delta }) => {
+        if (!this.root.classList.contains('is-open')) return;
+        const visible = this.tabButtons.filter((b) => b.style.display !== 'none');
+        if (visible.length <= 1) return;
+        const curIdx = Math.max(0, visible.findIndex((b) => b.dataset.tab === this.activeTab));
+        const nextBtn = visible[(curIdx + delta + visible.length) % visible.length];
+        const nextTab = nextBtn?.dataset.tab as DockTab | undefined;
+        if (nextTab) {
+          this.activeTab = nextTab;
+          this.render();
+        }
+      }),
     );
   }
 
@@ -205,7 +249,7 @@ export class DockModal {
         ? (this.playerBaseState?.claimed ? ['base', 'workshop'] : ['base'])
         : this.dockKind === 'black_market'
           ? ['market', 'shop']
-          : ['market', 'workshop', 'shop', 'tavern', 'bounty'],
+          : ['market', 'workshop', 'shop', 'tavern', 'bounty', 'diplomacy'],
     );
     for (const btn of this.tabButtons) {
       const tab = btn.dataset.tab as DockTab;
@@ -239,15 +283,25 @@ export class DockModal {
         onError: (msg) => eventBus.emit('ui:toast', { message: msg, level: 'warning' }),
       });
     } else if (this.activeTab === 'market') {
-      renderMarketTab(this.bodyEl, this.playerState, this.stationState, marketCallbacks);
+      renderMarketTab(this.bodyEl, this.playerState, this.stationState, marketCallbacks, this.simTimeSec);
     } else if (this.activeTab === 'shop') {
-      renderShopTab(this.bodyEl, this.playerState, this.stationState, marketCallbacks);
+      renderShopTab(this.bodyEl, this.playerState, this.stationState, marketCallbacks, this.simTimeSec);
     } else if (this.activeTab === 'tavern') {
       renderTavernTab(this.bodyEl, this.playerState, this.stationState, marketCallbacks);
     } else if (this.activeTab === 'bounty') {
       renderBountyTab(this.bodyEl, this.playerState, this.stationState, this.knownStations, this.simTimeSec, marketCallbacks);
+    } else if (this.activeTab === 'diplomacy') {
+      this.diplomacyView.render(
+        this.bodyEl,
+        buildDiplomacyDataFromPlayer(this.playerState, this.diplomacyMatrix, this.simTimeSec),
+        () => this.render(),
+      );
     } else {
       const canUpgradeHull = canUpgradeHullAt(this.dockKind, this.stationState, this.playerBaseState);
+      const stationShopModuleIds =
+        this.dockKind === 'station'
+          ? getStationShopModules(this.stationState.factionId, undefined, undefined, this.stationState).modules.map((m) => m.id)
+          : [];
       this.workshopView.render(
         this.bodyEl,
         this.playerState,
@@ -301,8 +355,53 @@ export class DockModal {
               level: 'success',
             });
           },
+          onSaveBlueprint: (name, overwriteId) => {
+            const res = saveShipBlueprint(this.playerState!, name, { overwriteId });
+            if (!res.success || !res.blueprint) {
+              return eventBus.emit('ui:toast', { message: '请输入有效的蓝图名称', level: 'warning' });
+            }
+            this.playerState = res.playerState;
+            this.syncAndRender({
+              message: `${overwriteId ? '已更新' : '已保存'}蓝图「${res.blueprint.name}」(${res.blueprint.cells.length} 格)`,
+              level: 'success',
+            });
+          },
+          onDeleteBlueprint: (blueprintId) => {
+            const bpName = this.playerState?.savedBlueprints?.find((b) => b.id === blueprintId)?.name ?? '蓝图';
+            const res = deleteShipBlueprint(this.playerState!, blueprintId);
+            if (!res.deleted) return;
+            this.playerState = res.playerState;
+            this.syncAndRender({ message: `已删除蓝图「${bpName}」`, level: 'info' });
+          },
+          onRestoreBlueprint: (blueprintId, mode, restoreOpts) => {
+            const bp = this.playerState?.savedBlueprints?.find((b) => b.id === blueprintId);
+            if (!bp) return;
+            const res = applyBlueprintRestore(this.playerState!, bp, {
+              mode,
+              stationShopModuleIds,
+              allowPartialPurchase: restoreOpts?.allowPartialPurchase,
+            });
+            if (!res.success) {
+              const msg =
+                res.reason === 'cargo_exceeds_capacity'
+                  ? '还原后货舱容量不足以容纳当前货物，请先卸载部分货物'
+                  : res.reason === 'insufficient_credits'
+                    ? `金币不足（补齐需 ${res.plan.totalBuyCost} CR）`
+                    : '蓝图结构无效，无法还原';
+              return eventBus.emit('ui:toast', { message: msg, level: 'warning' });
+            }
+            this.playerState = res.playerState;
+            if (res.spentCredits > 0) eventBus.emit('sfx:play', { kind: 'trade' });
+            const notes: string[] = [`已还原「${bp.name}」已装 ${res.installedCount} 件`];
+            if (res.spentCredits > 0) notes.push(`补购 -${res.spentCredits} CR`);
+            if (res.skippedDisconnected.length > 0) notes.push(`${res.skippedDisconnected.length} 件未连通暂存仓库`);
+            const remainMissing = res.missingBuyable.reduce((s, e) => s + e.count, 0) + res.missingUnavailable.reduce((s, e) => s + e.count, 0);
+            if (remainMissing > 0) notes.push(`尚缺 ${remainMissing} 件`);
+            const level = res.skippedDisconnected.length > 0 || remainMissing > 0 ? 'info' : 'success';
+            this.syncAndRender({ message: notes.join(' · '), level });
+          },
         },
-        { canUpgradeHull },
+        { canUpgradeHull, stationShopModuleIds },
       );
     }
 

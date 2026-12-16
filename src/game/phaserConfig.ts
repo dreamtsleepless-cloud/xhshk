@@ -28,6 +28,9 @@ export function createPhaserConfig(parent: HTMLElement): Phaser.Types.Core.GameC
       target: 60,
       smoothStep: true,
     },
+    input: {
+      gamepad: true,
+    },
     physics: {
       default: 'arcade',
       arcade: {

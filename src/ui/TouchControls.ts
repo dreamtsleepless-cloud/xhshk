@@ -38,6 +38,9 @@ export class TouchControls {
   private wingmanOrder: WingmanOrder = 'escort';
   private wingmanCount = 0;
 
+  private pinchPointers = new Map<number, { x: number; y: number }>();
+  private lastPinchDist: number | null = null;
+
   constructor(mountEl: HTMLElement) {
     this.root = document.createElement('div');
     this.root.className = 'touch-controls-root';
@@ -83,7 +86,10 @@ export class TouchControls {
     this.portraitOverlay = this.root.querySelector('[data-field="portraitOverlay"]')!;
 
     this.bindEvents();
-    this.setTouchMode(this.isCoarsePointer());
+    const coarse = this.isCoarsePointer();
+    this.autoAim = coarse;
+    this.autoAimBtn.classList.toggle('is-active', coarse);
+    this.setTouchMode(coarse);
     this.syncPortraitHint();
   }
 
@@ -147,10 +153,51 @@ export class TouchControls {
     window.addEventListener('resize', this.onViewportResize);
     window.addEventListener('orientationchange', this.onViewportResize);
 
+    // 阻止触屏控件层点击或滑动穿透到 Phaser 画布
+    const stopBleed = (e: Event): void => e.stopPropagation();
+    for (const selector of ['.touch-joy-zone', '.touch-combat-pad', '.touch-quick-bar', '.portrait-hint-overlay']) {
+      const el = this.root.querySelector(selector);
+      el?.addEventListener('pointerdown', stopBleed);
+      el?.addEventListener('touchstart', stopBleed, { passive: true });
+    }
+
+    // 太空画布双指捏合缩放
+    const gameRoot = document.getElementById('game-root');
+    if (gameRoot) {
+      gameRoot.addEventListener('pointerdown', (e) => {
+        if (this.modalOpen || e.pointerType !== 'touch') return;
+        this.pinchPointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        if (this.pinchPointers.size === 2) {
+          const pts = [...this.pinchPointers.values()];
+          this.lastPinchDist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+        }
+      });
+      gameRoot.addEventListener('pointermove', (e) => {
+        if (this.modalOpen || !this.pinchPointers.has(e.pointerId)) return;
+        this.pinchPointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        if (this.pinchPointers.size === 2 && this.lastPinchDist !== null) {
+          const pts = [...this.pinchPointers.values()];
+          const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+          const delta = (dist - this.lastPinchDist) * 0.0045;
+          if (Math.abs(delta) > 0.01) {
+            eventBus.emit('camera:zoom', { delta });
+            this.lastPinchDist = dist;
+          }
+        }
+      });
+      const endPinch = (e: PointerEvent): void => {
+        this.pinchPointers.delete(e.pointerId);
+        if (this.pinchPointers.size < 2) this.lastPinchDist = null;
+      };
+      gameRoot.addEventListener('pointerup', endPinch);
+      gameRoot.addEventListener('pointercancel', endPinch);
+    }
+
     // 左下角动态起手摇杆（通过 pointerId 独立追踪）
     this.joyZone.addEventListener('pointerdown', (e) => {
       if (this.joyPointerId !== null) return;
       e.preventDefault();
+      e.stopPropagation();
       this.setTouchMode(true);
       this.joyPointerId = e.pointerId;
       this.joyZone.setPointerCapture?.(e.pointerId);
@@ -187,6 +234,7 @@ export class TouchControls {
     // 右下角开火按钮（独立 pointerId）
     this.fireBtn.addEventListener('pointerdown', (e) => {
       e.preventDefault();
+      e.stopPropagation();
       this.setTouchMode(true);
       this.firePointerId = e.pointerId;
       this.fireBtn.setPointerCapture?.(e.pointerId);
@@ -203,15 +251,18 @@ export class TouchControls {
     this.fireBtn.addEventListener('pointercancel', endFire);
 
     // 自动索敌开关
-    this.autoAimBtn.addEventListener('click', () => {
+    this.autoAimBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
       this.autoAim = !this.autoAim;
       this.autoAimBtn.classList.toggle('is-active', this.autoAim);
+      eventBus.emit('autoaim:toggle', { enabled: this.autoAim });
       this.emitInput();
     });
 
     // 动态停靠 / 按住减速按钮
     this.dockBtn.addEventListener('pointerdown', (e) => {
       e.preventDefault();
+      e.stopPropagation();
       if (!this.latestDockHint) return;
       if (this.latestDockHint.canDock) {
         eventBus.emit('dock:request', undefined);
@@ -245,6 +296,12 @@ export class TouchControls {
     });
 
     this.unsubscribers.push(
+      eventBus.on('input:mode-changed', ({ autoAim }) => {
+        if (this.autoAim !== autoAim) {
+          this.autoAim = autoAim;
+          this.autoAimBtn.classList.toggle('is-active', autoAim);
+        }
+      }),
       eventBus.on('hud:update', (payload) => {
         this.latestDockHint = payload.dockHint;
         if (payload.dockHint) {

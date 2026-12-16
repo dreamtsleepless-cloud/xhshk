@@ -222,6 +222,15 @@ function clonePlayerState(player: PlayerState): PlayerState {
       : {}),
     ...(player.tradeCharterStationIds ? { tradeCharterStationIds: [...player.tradeCharterStationIds] } : {}),
     ...(player.achievedAmbitions ? { achievedAmbitions: [...player.achievedAmbitions] } : {}),
+    ...(player.savedBlueprints
+      ? { savedBlueprints: player.savedBlueprints.map((bp) => ({ ...bp, cells: bp.cells.map((c) => ({ ...c })) })) }
+      : {}),
+    ...(player.playerDiplomacy
+      ? { playerDiplomacy: Object.fromEntries(Object.entries(player.playerDiplomacy).map(([k, v]) => [k, { ...v }])) }
+      : {}),
+    ...(player.activeEventModifiers
+      ? { activeEventModifiers: player.activeEventModifiers.map((m) => ({ ...m })) }
+      : {}),
   };
 }
 
@@ -244,6 +253,28 @@ function cloneStationState(station: StationState): StationState {
 export interface TradeOptions {
   cargoCapacity?: number;
   commodityCatalog?: readonly CommodityDefinition[];
+  simTimeSec?: number;
+}
+
+function resolveTradePrice(
+  baseQuotePrice: number,
+  player: PlayerState,
+  factionId: string,
+  side: 'buy' | 'sell',
+  simTimeSec = 0,
+): number {
+  let mult = 1;
+  if (player.playerDiplomacy?.[factionId]?.tradePact) {
+    mult *= side === 'buy' ? 0.9 : 1.08;
+  }
+  if (side === 'buy') {
+    for (const mod of player.activeEventModifiers ?? []) {
+      if (mod.expiresAtSec <= simTimeSec) continue;
+      if (mod.factionId && mod.factionId !== factionId) continue;
+      if (mod.priceMultiplier && mod.priceMultiplier > 0) mult *= mod.priceMultiplier;
+    }
+  }
+  return Math.max(1, Math.round(baseQuotePrice * mult));
 }
 
 export function buyCommodity(
@@ -268,10 +299,11 @@ export function buyCommodity(
   }
 
   const quote = getCommodityPrice(station, commodityId, catalog);
+  const effectiveUnitPrice = resolveTradePrice(quote.unitPrice, player, station.factionId, 'buy', options.simTimeSec);
   const fail = (reason: TradeResult['reason']): TradeResult => ({
     success: false,
     reason,
-    unitPrice: quote.unitPrice,
+    unitPrice: effectiveUnitPrice,
     totalPrice: 0,
     quantity: 0,
     playerState: clonePlayerState(player),
@@ -293,7 +325,7 @@ export function buyCommodity(
     return fail('insufficient_cargo_space');
   }
 
-  const totalPrice = quote.unitPrice * quantity;
+  const totalPrice = effectiveUnitPrice * quantity;
   if (player.credits < totalPrice) {
     return fail('insufficient_credits');
   }
@@ -306,7 +338,7 @@ export function buyCommodity(
 
   return {
     success: true,
-    unitPrice: quote.unitPrice,
+    unitPrice: effectiveUnitPrice,
     totalPrice,
     quantity,
     playerState: nextPlayer,
@@ -336,10 +368,11 @@ export function sellCommodity(
   }
 
   const quote = getCommodityPrice(station, commodityId, catalog);
+  const effectiveUnitPrice = resolveTradePrice(quote.unitPrice, player, station.factionId, 'sell', options.simTimeSec);
   const fail = (reason: TradeResult['reason']): TradeResult => ({
     success: false,
     reason,
-    unitPrice: quote.unitPrice,
+    unitPrice: effectiveUnitPrice,
     totalPrice: 0,
     quantity: 0,
     playerState: clonePlayerState(player),
@@ -355,7 +388,7 @@ export function sellCommodity(
     return fail('insufficient_player_cargo');
   }
 
-  const totalPrice = quote.unitPrice * quantity;
+  const totalPrice = effectiveUnitPrice * quantity;
   const nextPlayer = clonePlayerState(player);
   const nextStation = cloneStationState(station);
 
@@ -370,7 +403,7 @@ export function sellCommodity(
 
   return {
     success: true,
-    unitPrice: quote.unitPrice,
+    unitPrice: effectiveUnitPrice,
     totalPrice,
     quantity,
     playerState: nextPlayer,

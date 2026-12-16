@@ -81,6 +81,15 @@ function clonePlayer(player: PlayerState): PlayerState {
       : {}),
     ...(player.tradeCharterStationIds ? { tradeCharterStationIds: [...player.tradeCharterStationIds] } : {}),
     ...(player.achievedAmbitions ? { achievedAmbitions: [...player.achievedAmbitions] } : {}),
+    ...(player.savedBlueprints
+      ? { savedBlueprints: player.savedBlueprints.map((bp) => ({ ...bp, cells: bp.cells.map((c) => ({ ...c })) })) }
+      : {}),
+    ...(player.playerDiplomacy
+      ? { playerDiplomacy: Object.fromEntries(Object.entries(player.playerDiplomacy).map(([k, v]) => [k, { ...v }])) }
+      : {}),
+    ...(player.activeEventModifiers
+      ? { activeEventModifiers: player.activeEventModifiers.map((m) => ({ ...m })) }
+      : {}),
   };
 }
 
@@ -320,6 +329,7 @@ export function buyModuleFromShop(
   player: PlayerState,
   moduleId: string,
   catalog?: readonly ModuleDefinition[],
+  options?: { discountMultiplier?: number },
 ): WorkshopMutationResult {
   const def = getModuleDef(moduleId, catalog);
   if (!def) {
@@ -328,12 +338,13 @@ export function buyModuleFromShop(
   if (def.category === 'core') {
     return { success: false, reason: 'core_not_for_sale', playerState: clonePlayer(player) };
   }
-  if (player.credits < def.cost) {
+  const effectiveCost = Math.max(1, Math.round(def.cost * (options?.discountMultiplier ?? 1)));
+  if (player.credits < effectiveCost) {
     return { success: false, reason: 'insufficient_credits', playerState: clonePlayer(player) };
   }
 
   const next = clonePlayer(player);
-  next.credits -= def.cost;
+  next.credits -= effectiveCost;
   next.moduleWarehouse[moduleId] = (next.moduleWarehouse[moduleId] ?? 0) + 1;
   return { success: true, playerState: next };
 }

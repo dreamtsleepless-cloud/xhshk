@@ -28,6 +28,15 @@ function clonePlayer(p: PlayerState): PlayerState {
     ...(p.activeMissions ? { activeMissions: p.activeMissions.map((m) => ({ ...m, reward: { ...m.reward } })) } : {}),
     ...(p.tradeCharterStationIds ? { tradeCharterStationIds: [...p.tradeCharterStationIds] } : {}),
     ...(p.achievedAmbitions ? { achievedAmbitions: [...p.achievedAmbitions] } : {}),
+    ...(p.savedBlueprints
+      ? { savedBlueprints: p.savedBlueprints.map((bp) => ({ ...bp, cells: bp.cells.map((c) => ({ ...c })) })) }
+      : {}),
+    ...(p.playerDiplomacy
+      ? { playerDiplomacy: Object.fromEntries(Object.entries(p.playerDiplomacy).map(([k, v]) => [k, { ...v }])) }
+      : {}),
+    ...(p.activeEventModifiers
+      ? { activeEventModifiers: p.activeEventModifiers.map((m) => ({ ...m })) }
+      : {}),
   };
 }
 

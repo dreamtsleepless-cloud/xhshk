@@ -1,9 +1,13 @@
+import { resolvePlayerFactionStanding } from '../core/diplomacy';
 import { getFactions } from '../core/economy';
 import { eventBus } from '../core/eventBus';
 import { PLAYER_BASE_COLOR, PLAYER_BASE_FACTION_ID } from '../core/playerBase';
 import { getPoiLabel } from '../core/poiSim';
 import { INNER_RING_RADIUS, MID_RING_RADIUS, OUTER_RING_GUIDE_RADIUS } from '../core/sectorZones';
-import type { DiplomacyStanding, StarMapSnapshot } from '../core/types';
+import type { DiplomacyStanding, StarMapSnapshot, WorldNewsEvent } from '../core/types';
+import { DiplomacyView } from './DiplomacyView';
+
+type SideTab = 'overview' | 'diplomacy' | 'news';
 
 const STATUS_LABEL: Record<DiplomacyStanding, string> = {
   allied: '结盟',
@@ -18,8 +22,14 @@ export class StarMapModal {
   private readonly diplomacyEl: HTMLDivElement;
   private readonly hotspotsEl: HTMLDivElement;
   private readonly missionsEl: HTMLDivElement;
+  private readonly overviewWrapEl: HTMLDivElement;
+  private readonly diplomacyTabEl: HTMLDivElement;
+  private readonly newsTabEl: HTMLDivElement;
+  private readonly diplomacyView = new DiplomacyView();
+  private readonly newsLog: WorldNewsEvent[] = [];
   private readonly unsubscribers: Array<() => void> = [];
   private latestSnapshot: StarMapSnapshot | null = null;
+  private sideTab: SideTab = 'overview';
   private isOpen = false;
   private mapZoom = 1;
   private panX = 0;
@@ -56,18 +66,27 @@ export class StarMapModal {
             <canvas class="starmap-canvas" width="560" height="440"></canvas>
           </div>
           <aside class="starmap-side">
-            <section class="starmap-panel">
-              <h3>派系外交矩阵</h3>
-              <div data-field="diplomacy">暂无外交数据</div>
-            </section>
-            <section class="starmap-panel">
-              <h3>星域物价热点</h3>
-              <div data-field="hotspots">暂无异常波动</div>
-            </section>
-            <section class="starmap-panel">
-              <h3>终局禁区与悬赏目标</h3>
-              <div data-field="missions">暂无悬赏目标</div>
-            </section>
+            <div class="starmap-side-tabs">
+              <button type="button" class="starmap-side-tab is-active" data-side-tab="overview">态势总览</button>
+              <button type="button" class="starmap-side-tab" data-side-tab="diplomacy">星域外交</button>
+              <button type="button" class="starmap-side-tab" data-side-tab="news">快讯日志</button>
+            </div>
+            <div data-side-panel="overview" class="starmap-side-stack">
+              <section class="starmap-panel">
+                <h3>派系外交矩阵</h3>
+                <div data-field="diplomacy">暂无外交数据</div>
+              </section>
+              <section class="starmap-panel">
+                <h3>星域物价热点</h3>
+                <div data-field="hotspots">暂无异常波动</div>
+              </section>
+              <section class="starmap-panel">
+                <h3>终局禁区与悬赏目标</h3>
+                <div data-field="missions">暂无悬赏目标</div>
+              </section>
+            </div>
+            <div data-side-panel="diplomacy" class="starmap-side-stack" style="display:none"></div>
+            <div data-side-panel="news" class="starmap-side-stack" style="display:none"></div>
           </aside>
         </div>
       </div>
@@ -78,6 +97,19 @@ export class StarMapModal {
     this.diplomacyEl = this.root.querySelector('[data-field="diplomacy"]')!;
     this.hotspotsEl = this.root.querySelector('[data-field="hotspots"]')!;
     this.missionsEl = this.root.querySelector('[data-field="missions"]')!;
+    this.overviewWrapEl = this.root.querySelector('[data-side-panel="overview"]')!;
+    this.diplomacyTabEl = this.root.querySelector('[data-side-panel="diplomacy"]')!;
+    this.newsTabEl = this.root.querySelector('[data-side-panel="news"]')!;
+
+    this.root.querySelectorAll<HTMLButtonElement>('[data-side-tab]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const nextTab = btn.dataset.sideTab as SideTab;
+        if (nextTab) {
+          this.sideTab = nextTab;
+          this.render();
+        }
+      });
+    });
 
     this.root.querySelector('[data-action="close"]')?.addEventListener('click', () => this.toggle(false));
     this.root.querySelector('[data-action="openAmbitions"]')?.addEventListener('click', () => {
@@ -94,12 +126,22 @@ export class StarMapModal {
     });
     this.bindCanvasGestures();
     window.addEventListener('keydown', this.handleKeyDown);
+    this.root.addEventListener('pointerdown', (e) => e.stopPropagation());
     this.unsubscribers.push(
       eventBus.on('starmap:update', (snap) => {
         this.latestSnapshot = snap;
         if (this.isOpen) this.render();
       }),
+      eventBus.on('world:news', (news) => {
+        this.newsLog.unshift(news);
+        if (this.newsLog.length > 20) this.newsLog.length = 20;
+        if (this.isOpen && this.sideTab === 'news') this.renderNewsPanel();
+      }),
+      eventBus.on('narrative-event:open', () => this.toggle(false)),
       eventBus.on('starmap:toggle', () => this.toggle()),
+      eventBus.on('modal:close-active', () => {
+        if (this.isOpen) this.toggle(false);
+      }),
       eventBus.on('dock:open', () => this.toggle(false)),
       eventBus.on('game:load-save', () => this.toggle(false)),
       eventBus.on('game:restart', () => this.toggle(false)),
@@ -395,8 +437,36 @@ export class StarMapModal {
         `);
       }
     }
-    const repChips = factions.map((f) => `<span>${f.name}: ${Math.round(snap.playerReputation[f.id] ?? 0)}</span>`).join('');
+    const repChips = factions.map((f) => {
+      const st = resolvePlayerFactionStanding(f.id, snap.playerReputation, snap.playerDiplomacy);
+      return `<span class="dip-rep-chip is-${st}">${f.name}: ${STATUS_LABEL[st]} (${Math.round(snap.playerReputation[f.id] ?? 0)})</span>`;
+    }).join('');
     this.diplomacyEl.innerHTML = `${dipRows.join('')}<div class="rep-strip">${repChips}</div>`;
+
+    this.root.querySelectorAll<HTMLButtonElement>('[data-side-tab]').forEach((btn) => {
+      btn.classList.toggle('is-active', btn.dataset.sideTab === this.sideTab);
+    });
+    this.overviewWrapEl.style.display = this.sideTab === 'overview' ? 'flex' : 'none';
+    this.diplomacyTabEl.style.display = this.sideTab === 'diplomacy' ? 'flex' : 'none';
+    this.newsTabEl.style.display = this.sideTab === 'news' ? 'flex' : 'none';
+
+    if (this.sideTab === 'diplomacy') {
+      this.diplomacyView.render(
+        this.diplomacyTabEl,
+        {
+          playerCredits: snap.playerCredits ?? 0,
+          playerReputation: snap.playerReputation,
+          playerCargo: snap.playerCargo ?? {},
+          playerDiplomacy: snap.playerDiplomacy,
+          diplomacyMatrix: snap.diplomacyMatrix,
+          simTimeSec: snap.simTimeSec ?? 0,
+          activeEventModifiers: snap.activeEventModifiers,
+        },
+        () => this.render(),
+      );
+    } else if (this.sideTab === 'news') {
+      this.renderNewsPanel();
+    }
 
     this.hotspotsEl.innerHTML =
       snap.hotspots.length === 0
@@ -421,6 +491,34 @@ export class StarMapModal {
       .map((m) => `<div class="hotspot-row"><div class="hotspot-top"><span>✦ ${m.title}</span><strong>(${m.targetX}, ${m.targetY})</strong></div></div>`)
       .join('');
     this.missionsEl.innerHTML = `${bossRow}${mRows || '<div class="hotspot-row">暂无已接悬赏（停靠空间站“悬赏大厅”接取）</div>'}`;
+  }
+
+  private renderNewsPanel(): void {
+    const itemsHtml =
+      this.newsLog.length === 0
+        ? '<div class="empty-hint">暂无星域快讯记录。航行途中触发政局或随机事件时将记录在此。</div>'
+        : this.newsLog
+            .map(
+              (n) => `
+          <div class="news-log-item is-${n.direction}">
+            <div class="news-log-head"><strong>[${n.stationName}] ${n.title}</strong></div>
+            <div class="news-log-body">${n.headline}</div>
+          </div>`,
+            )
+            .join('');
+    this.newsTabEl.innerHTML = `
+      <div class="starmap-panel">
+        <div class="news-scan-row">
+          <span>深空加密频段侦测</span>
+          <button type="button" class="dip-btn is-ally" data-act="scanEvent">📡 扫描加密频段</button>
+        </div>
+      </div>
+      <div class="starmap-panel news-log-list">${itemsHtml}</div>
+    `;
+    this.newsTabEl.querySelector('[data-act="scanEvent"]')?.addEventListener('click', () => {
+      this.toggle(false);
+      eventBus.emit('narrative-event:scan-request', undefined);
+    });
   }
 
   destroy(): void {

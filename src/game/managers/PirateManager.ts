@@ -147,6 +147,16 @@ export class PirateManager {
     }
   }
 
+  spawnAmbushNear(x: number, y: number, count: number): void {
+    for (let i = 0; i < count; i++) {
+      const ang = (i / Math.max(1, count)) * Math.PI * 2 + Math.random() * 0.7;
+      const dist = 420 + Math.random() * 140;
+      const sx = x + Math.cos(ang) * dist;
+      const sy = y + Math.sin(ang) * dist;
+      this.spawnPirateAt(sx, sy, i % 2 === 0 ? 'pirate_raider' : 'pirate_rammer', getRiskRing(sx, sy));
+    }
+  }
+
   getPirateLootTier(ship: ShipEntity): RiskRing {
     return this.pirates.find((p) => p.ship === ship)?.ring ?? getRiskRing(ship.x, ship.y);
   }

@@ -82,6 +82,7 @@ export class SaveManagerModal {
 
     this.bindActions();
     window.addEventListener('keydown', this.handleKeyDown);
+    this.root.addEventListener('pointerdown', (e) => e.stopPropagation());
     this.unsubscribers.push(
       eventBus.on('save-manager:open', () => this.open()),
       eventBus.on('save:snapshot-ready', ({ data }) => {
@@ -89,6 +90,9 @@ export class SaveManagerModal {
         if (this.isOpen) this.exportPreviewEl.value = exportSaveString(data);
       }),
       eventBus.on('dock:open', () => this.close()),
+      eventBus.on('modal:close-active', () => {
+        if (this.isOpen) this.close();
+      }),
       eventBus.on('game:restart', () => this.close()),
       eventBus.on('game:reset-save', () => this.close()),
     );
@@ -218,6 +222,7 @@ export class SaveManagerModal {
         <span>金币 <strong>${res.data.playerState.credits} CR</strong></span>
         <span>船体 <strong>${spec.name}</strong></span>
         <span>模块 <strong>${res.data.playerState.shipCells.length} 格</strong></span>
+        ${(res.data.playerState.savedBlueprints?.length ?? 0) > 0 ? `<span>蓝图 <strong>${res.data.playerState.savedBlueprints!.length} 套</strong></span>` : ''}
         <span>星站 <strong>${res.data.stations.length} 座</strong></span>
         <span>存档时间 <strong>${timeStr}</strong></span>
       </div>

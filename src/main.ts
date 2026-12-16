@@ -7,6 +7,7 @@ import { SoundEngine } from './game/SoundEngine';
 import { createPhaserConfig } from './game/phaserConfig';
 import { AmbitionsModal } from './ui/AmbitionsModal';
 import { DockModal } from './ui/DockModal';
+import { EventModal } from './ui/EventModal';
 import { HudOverlay } from './ui/HudOverlay';
 import { MissionTrackerOverlay } from './ui/MissionTrackerOverlay';
 import { SaveManagerModal } from './ui/SaveManagerModal';
@@ -28,6 +29,7 @@ const dockModal = new DockModal(uiRoot);
 const starMapModal = new StarMapModal(uiRoot);
 const ambitionsModal = new AmbitionsModal(uiRoot);
 const saveManagerModal = new SaveManagerModal(uiRoot);
+const eventModal = new EventModal(uiRoot);
 const wingmanOrderBar = new WingmanOrderBar(uiRoot);
 const touchControls = new TouchControls(uiRoot);
 
@@ -44,6 +46,7 @@ window.addEventListener('beforeunload', () => {
   window.removeEventListener('orientationchange', handleOrientationResize);
   touchControls.destroy();
   wingmanOrderBar.destroy();
+  eventModal.destroy();
   saveManagerModal.destroy();
   ambitionsModal.destroy();
   starMapModal.destroy();
