@@ -14,6 +14,7 @@ import { eventBus } from '../core/eventBus';
 import { PLAYER_BASE_FACTION_ID } from '../core/playerBase';
 import type { PlayerState, StationState } from '../core/types';
 import { buyModuleFromShop, getStationShopModules } from '../core/workshop';
+import { getWorkshopModuleIconUrl } from './WorkshopModuleIcon';
 import { formatModuleCoreStats } from './WorkshopView';
 
 export interface MarketSyncCallbacks {
@@ -173,7 +174,7 @@ export function renderShopTab(
     card.className = `shop-card ${isSpec ? 'is-specialty' : ''}`;
     card.innerHTML = `
       <div class="shop-card-top">
-        <span class="mod-dot" style="background:${def.color}"></span>
+        <img class="mod-thumb" src="${getWorkshopModuleIconUrl(def.id)}" alt="" />
         <strong>${def.name}</strong>
         ${isSpec ? '<span class="specialty-tag">派系特供</span>' : ''}
         <span class="shop-owned">仓库 x${owned}</span>

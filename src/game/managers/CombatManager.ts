@@ -53,7 +53,7 @@ export class CombatManager {
   }
 
   private getFactionTint(faction: CombatFaction): number {
-    return faction === 'player' ? 0x38bdf8 : faction === 'wingman' ? 0x22d3ee : faction === 'convoy' ? 0xfbbf24 : 0xf87171;
+    return faction === 'player' ? 0x38bdf8 : faction === 'wingman' ? 0x22d3ee : faction === 'convoy' ? 0xfbbf24 : 0xf97316;
   }
 
   spawnDroneShot(
@@ -115,6 +115,7 @@ export class CombatManager {
 
       this.cooldowns.set(key, nowMs + cooldownMs);
       firedAny = true;
+      ship.triggerMuzzleFlash(weapon.gx, weapon.gy);
       if (ship.faction === 'player') {
         const sfx: SoundKind = piercing ? 'railgun' : pelletCount > 1 ? 'scatter' : 'pulse';
         eventBus.emit('sfx:play', { kind: sfx });

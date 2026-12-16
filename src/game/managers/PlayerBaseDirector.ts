@@ -12,6 +12,12 @@ import { STATION_SAFE_ZONE_RADIUS } from '../../core/sectorZones';
 import { createShipFromBlueprint } from '../../core/shipGrid';
 import type { DockHint, PlayerBaseState, PlayerState, StationState } from '../../core/types';
 import { ShipEntity } from '../entities/ShipEntity';
+import { ASSET_KEYS } from '../ProceduralAssets';
+import {
+  getOrBakeStationHubTexture,
+  getOrBakeStationRingTexture,
+  getStationBeaconOffsets,
+} from '../visuals/StationTextureBaker';
 import type { CombatManager } from './CombatManager';
 import type { SalvageManager } from './SalvageManager';
 
@@ -21,7 +27,10 @@ const BASE_DOCK_DIST = 190;
 
 export class PlayerBaseDirector {
   private readonly scene: Phaser.Scene;
-  private readonly ringGraphics: Phaser.GameObjects.Graphics;
+  private readonly baseContainer: Phaser.GameObjects.Container;
+  private readonly ringImage: Phaser.GameObjects.Image;
+  private readonly hubImage: Phaser.GameObjects.Image;
+  private readonly navBeacons: Array<{ sprite: Phaser.GameObjects.Image; phaseOffset: number }> = [];
   private readonly safeZoneGraphics: Phaser.GameObjects.Graphics;
   private readonly label: Phaser.GameObjects.Text;
   private baseState: PlayerBaseState;
@@ -34,10 +43,19 @@ export class PlayerBaseDirector {
     this.scene = scene;
     this.baseState = normalizePlayerBase(savedBase);
     this.safeZoneGraphics = scene.add.graphics().setDepth(4);
-    this.ringGraphics = scene.add.graphics().setDepth(10);
+    this.baseContainer = scene.add.container(this.baseState.x, this.baseState.y).setDepth(10);
+    const scale = 0.84;
+    this.ringImage = scene.add.image(0, 0, getOrBakeStationRingTexture(scene, 'player', 'outpost', !this.baseState.claimed)).setScale(scale);
+    this.hubImage = scene.add.image(0, 0, getOrBakeStationHubTexture(scene, 'player', 'outpost', !this.baseState.claimed)).setScale(scale);
+    this.baseContainer.add([this.ringImage, this.hubImage]);
+    for (const spec of getStationBeaconOffsets('outpost', scale)) {
+      const dot = scene.add.image(spec.x, spec.y, ASSET_KEYS.beaconDot).setTint(spec.color).setScale(0.75).setBlendMode(Phaser.BlendModes.ADD);
+      this.baseContainer.add(dot);
+      this.navBeacons.push({ sprite: dot, phaseOffset: spec.phaseOffset });
+    }
     this.label = scene.add
-      .text(this.baseState.x, this.baseState.y + 106, '', {
-        fontFamily: 'system-ui, -apple-system, sans-serif', fontSize: '13px', color: '#f8fafc', align: 'center', stroke: '#020617', strokeThickness: 4, resolution: 2,
+      .text(this.baseState.x, this.baseState.y + 126, '', {
+        fontFamily: 'system-ui, -apple-system, sans-serif', fontSize: '12px', color: '#f8fafc', align: 'center', stroke: '#020617', strokeThickness: 4, resolution: 2,
       })
       .setOrigin(0.5, 0)
       .setDepth(11);
@@ -46,25 +64,17 @@ export class PlayerBaseDirector {
 
   private redrawOutpostVisual(): void {
     const { x, y, claimed, garrisonCleared, name, level } = this.baseState;
-    this.ringGraphics.clear();
     this.safeZoneGraphics.clear();
-
-    const primary = claimed ? 0x14b8a6 : 0x64748b;
-    const accent = claimed ? 0xfacc15 : 0xf97316;
-    this.ringGraphics.fillStyle(0x0f172a, 0.95);
-    this.ringGraphics.fillCircle(x, y, 42);
-    this.ringGraphics.lineStyle(3, primary, 0.95);
-    this.ringGraphics.strokeCircle(x, y, 42);
-    this.ringGraphics.lineStyle(2, accent, 0.85);
-    this.ringGraphics.strokeCircle(x, y, 66);
-    this.ringGraphics.fillStyle(accent, claimed ? 0.9 : 0.45);
-    this.ringGraphics.fillCircle(x, y, 7);
+    const scale = claimed ? 0.84 + (level - 1) * 0.05 : 0.8;
+    this.ringImage.setTexture(getOrBakeStationRingTexture(this.scene, 'player', 'outpost', !claimed)).setScale(scale);
+    this.hubImage.setTexture(getOrBakeStationHubTexture(this.scene, 'player', 'outpost', !claimed)).setScale(scale);
+    for (const b of this.navBeacons) b.sprite.setVisible(claimed);
 
     if (claimed) {
-      this.safeZoneGraphics.lineStyle(1.5, 0x14b8a6, 0.2);
-      for (let i = 0; i < 48; i += 2) {
+      this.safeZoneGraphics.lineStyle(1, 0x38bdf8, 0.12);
+      for (let i = 0; i < 64; i += 2) {
         this.safeZoneGraphics.beginPath();
-        this.safeZoneGraphics.arc(x, y, STATION_SAFE_ZONE_RADIUS, (i / 48) * Math.PI * 2, ((i + 1) / 48) * Math.PI * 2, false);
+        this.safeZoneGraphics.arc(x, y, STATION_SAFE_ZONE_RADIUS, (i / 64) * Math.PI * 2, ((i + 1) / 64) * Math.PI * 2, false);
         this.safeZoneGraphics.strokePath();
       }
       this.label.setText(`${name}\n[私人母港 · Lv.${level}]`);
@@ -83,6 +93,13 @@ export class PlayerBaseDirector {
     stations: readonly StationState[],
     combat: CombatManager,
   ): void {
+    if (this.baseState.claimed) {
+      this.ringImage.rotation += 0.14 * dtSec;
+      const t = nowMs * 0.004;
+      for (const b of this.navBeacons) {
+        b.sprite.setAlpha(Math.sin(t + b.phaseOffset) > 0.2 ? 0.92 : 0.18);
+      }
+    }
     this.updateGarrison(dtSec, nowMs, playerShip, combat);
 
     this.tickAccSec += dtSec;
@@ -234,7 +251,7 @@ export class PlayerBaseDirector {
 
   destroy(): void {
     this.safeZoneGraphics.destroy();
-    this.ringGraphics.destroy();
+    this.baseContainer.destroy();
     this.label.destroy();
     for (const g of this.garrisonShips) g.destroy();
     for (const a of this.ambushPirates) a.destroy();

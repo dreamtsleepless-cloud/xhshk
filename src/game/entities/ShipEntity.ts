@@ -1,5 +1,4 @@
 import Phaser from 'phaser';
-import { getFactions } from '../../core/economy';
 import { eventBus } from '../../core/eventBus';
 import {
   applyDamageToCell,
@@ -9,8 +8,10 @@ import {
   getPowerEfficiency,
 } from '../../core/shipGrid';
 import { TILE_SIZE, type CombatFaction, type DamageCellResult, type PlacedModule, type ShipStats } from '../../core/types';
-import { ASSET_KEYS, getModuleTextureKey } from '../ProceduralAssets';
-import { ShipSystemsController, drawFactionOutline } from './ShipSystemsController';
+import { ASSET_KEYS } from '../ProceduralAssets';
+import { FACTION_PALETTES, resolveFactionPalette, type FactionPaletteId } from '../visuals/MetallicPalette';
+import { computeCornerMask, getOrBakeModuleTexture } from '../visuals/ModuleTextureBaker';
+import { ShipSystemsController, drawUnifiedChassis } from './ShipSystemsController';
 
 export interface ShipControlInput {
   thrustForward: boolean;
@@ -42,16 +43,23 @@ export class ShipEntity extends Phaser.GameObjects.Container {
   readonly shipId: string;
   readonly faction: CombatFaction;
   readonly factionId: string;
+  private readonly paletteId: FactionPaletteId;
   private cells: PlacedModule[] = [];
   private stats: ShipStats = calculateShipStats([]);
   private boundingRadius = TILE_SIZE * 0.75;
   private thrusterOffsets: Array<{ x: number; y: number }> = [];
+  private thrusterPlumes: Phaser.GameObjects.Image[] = [];
+  private damagedSparkOffsets: Array<{ x: number; y: number }> = [];
+  private corePulseSprite: Phaser.GameObjects.Image | null = null;
   private moduleSprites: Phaser.GameObjects.Image[] = [];
   private readonly exhaustEmitter: Phaser.GameObjects.Particles.ParticleEmitter;
+  private readonly sparkEmitter: Phaser.GameObjects.Particles.ParticleEmitter;
   private readonly bodyRef: Phaser.Physics.Arcade.Body;
   private readonly systems: ShipSystemsController;
   private readonly labelText?: Phaser.GameObjects.Text;
   private exhaustAccumulator = 0;
+  private damageSparkAcc = 0;
+  private pulseClock = Math.random() * Math.PI * 2;
   private hitFlashTimer?: Phaser.Time.TimerEvent;
   private destroyedFlag = false;
 
@@ -65,6 +73,7 @@ export class ShipEntity extends Phaser.GameObjects.Container {
     super(scene, x, y);
     this.faction = options.faction ?? 'player';
     this.factionId = options.factionId ?? this.faction;
+    this.paletteId = resolveFactionPalette(this.faction, this.factionId);
     this.shipId = `${this.faction}_${nextShipSeq++}`;
 
     scene.add.existing(this);
@@ -74,25 +83,29 @@ export class ShipEntity extends Phaser.GameObjects.Container {
     this.bodyRef.setAllowGravity(false);
     this.setDepth(this.faction === 'player' ? 20 : 19);
 
-    const defaultExhaustTint =
-      this.faction === 'player'
-        ? [0xfff7ed, 0xfdba74, 0xf97316, 0xef4444]
-        : this.faction === 'wingman'
-          ? [0xe0f2fe, 0x7dd3fc, 0x38bdf8, 0x0284c7]
-          : this.faction === 'convoy'
-            ? [0xfef9c3, 0xfde047, 0xf59e0b, 0xb45309]
-            : [0xfef2f2, 0xfca5a5, 0xef4444, 0x991b1b];
-
+    const palette = FACTION_PALETTES[this.paletteId];
     this.exhaustEmitter = scene.add.particles(0, 0, ASSET_KEYS.particleGlow, {
-      lifespan: { min: 150, max: 280 },
-      speed: { min: 30, max: 85 },
-      scale: { start: 0.65, end: 0.05 },
-      alpha: { start: 0.9, end: 0 },
-      tint: options.exhaustTint ?? defaultExhaustTint,
+      lifespan: { min: 130, max: 240 },
+      speed: { min: 28, max: 78 },
+      scale: { start: 0.42, end: 0.04 },
+      alpha: { start: 0.72, end: 0 },
+      tint: options.exhaustTint ?? palette.exhaustParticles,
       blendMode: Phaser.BlendModes.ADD,
       emitting: false,
     });
     this.exhaustEmitter.setDepth(15);
+
+    this.sparkEmitter = scene.add.particles(0, 0, ASSET_KEYS.particleGlow, {
+      lifespan: { min: 120, max: 230 },
+      speed: { min: 40, max: 110 },
+      scale: { start: 0.34, end: 0.04 },
+      alpha: { start: 0.95, end: 0 },
+      tint: [0xffffff, 0xfef08a, 0x38bdf8],
+      blendMode: Phaser.BlendModes.ADD,
+      emitting: false,
+    });
+    this.sparkEmitter.setDepth(22);
+
     this.systems = new ShipSystemsController(scene, this.stats);
 
     if (options.label) {
@@ -109,14 +122,6 @@ export class ShipEntity extends Phaser.GameObjects.Container {
     this.setCells(initialCells);
   }
 
-  private getFactionOutlineColor(): number {
-    if (this.faction === 'player') return 0x38bdf8;
-    if (this.faction === 'wingman') return 0x34d399;
-    if (this.faction === 'pirate') return 0xef4444;
-    const fac = getFactions().find((f) => f.id === this.factionId);
-    return fac ? Number.parseInt(fac.color.replace('#', ''), 16) : 0xfbbf24;
-  }
-
   setCells(nextCells: readonly PlacedModule[]): void {
     this.cells = nextCells.map((c) => ({ ...c }));
     this.stats = calculateShipStats(this.cells);
@@ -126,48 +131,103 @@ export class ShipEntity extends Phaser.GameObjects.Container {
 
     this.removeAll(true);
     this.thrusterOffsets = [];
+    this.thrusterPlumes = [];
+    this.damagedSparkOffsets = [];
     this.moduleSprites = [];
+    this.corePulseSprite = null;
 
+    const palette = FACTION_PALETTES[this.paletteId];
+    const occupied = new Set(this.cells.map((c) => `${c.gx},${c.gy}`));
+
+    // 第 1 层：统一深黑钢外甲轮廓 + 跨格连接槽底盘
+    const chassis = this.scene.add.graphics();
+    drawUnifiedChassis(chassis, this.cells, TILE_SIZE);
+    this.add(chassis);
+
+    // 推进尾焰层（位于喷口下方，ADD 叠加）
+    for (const cell of this.cells) {
+      const def = getModuleDef(cell.moduleId);
+      if (def?.category !== 'thruster') continue;
+      const localX = cell.gx * TILE_SIZE;
+      const localY = cell.gy * TILE_SIZE + TILE_SIZE * 0.6;
+      this.thrusterOffsets.push({ x: localX, y: localY });
+      const plume = this.scene.add
+        .image(localX, localY - 3, ASSET_KEYS.thrusterPlume)
+        .setOrigin(0.5, 0)
+        .setScale(0.45, 0.25)
+        .setAlpha(0.18)
+        .setTint(palette.exhaustHex)
+        .setBlendMode(Phaser.BlendModes.ADD);
+      this.add(plume);
+      this.thrusterPlumes.push(plume);
+    }
+
+    // 第 2+3 层：带 45° 外角斜切的金属模块装甲板 + 立体功能组件
     for (const cell of this.cells) {
       const def = getModuleDef(cell.moduleId);
       if (!def) continue;
 
       const localX = cell.gx * TILE_SIZE;
       const localY = cell.gy * TILE_SIZE;
-      const sprite = this.scene.add.image(localX, localY, getModuleTextureKey(cell.moduleId));
-
-      const hpRatio = Phaser.Math.Clamp(cell.hp / Math.max(1, def.maxHp), 0, 1);
-      if (hpRatio < 1) {
-        const tint = Phaser.Display.Color.Interpolate.RGBWithRGB(
-          255, 255, 255, 239, 68, 68, 100, Math.round((1 - hpRatio) * 85),
-        );
-        sprite.setTint(Phaser.Display.Color.GetColor(tint.r, tint.g, tint.b));
-      }
+      const cornerMask = computeCornerMask(cell.gx, cell.gy, occupied);
+      const texKey = getOrBakeModuleTexture(this.scene, this.paletteId, cell.moduleId, cornerMask);
+      const sprite = this.scene.add.image(localX, localY, texKey).setScale(0.5);
       this.add(sprite);
       this.moduleSprites.push(sprite);
 
+      if (def.category === 'core') {
+        const coreGlow = this.scene.add
+          .image(localX, localY + 2.5, ASSET_KEYS.particleGlow)
+          .setScale(0.46)
+          .setAlpha(0.55)
+          .setTint(palette.ringColor)
+          .setBlendMode(Phaser.BlendModes.ADD);
+        this.add(coreGlow);
+        this.corePulseSprite = coreGlow;
+      }
+
+      const hpRatio = Phaser.Math.Clamp(cell.hp / Math.max(1, def.maxHp), 0, 1);
+      if (hpRatio < 0.72) {
+        const crackKey = hpRatio < 0.42 ? ASSET_KEYS.damageCrackHeavy : ASSET_KEYS.damageCrackLight;
+        this.add(this.scene.add.image(localX, localY, crackKey).setScale(0.5).setAlpha(0.9));
+      }
+      if (hpRatio < 0.45) {
+        this.damagedSparkOffsets.push({ x: localX, y: localY });
+      }
       if (hpRatio < 1) {
         const barW = TILE_SIZE - 4;
         const fillW = Math.max(1, barW * hpRatio);
         const barY = localY + TILE_SIZE * 0.42;
-        this.add(this.scene.add.rectangle(localX, barY, barW, 2.5, 0x090d16, 0.9));
+        this.add(this.scene.add.rectangle(localX, barY, barW, 2.2, 0x090d16, 0.9));
         this.add(this.scene.add.rectangle(
-          localX - (barW - fillW) * 0.5, barY, fillW, 2.5, hpRatio > 0.5 ? 0xfacc15 : 0xef4444, 1,
+          localX - (barW - fillW) * 0.5, barY, fillW, 2.2, hpRatio > 0.5 ? 0xfacc15 : 0xef4444, 1,
         ));
       }
-
-      if (def.category === 'thruster') {
-        this.thrusterOffsets.push({ x: localX, y: localY + TILE_SIZE * 0.56 });
-      }
     }
-
-    const outline = this.scene.add.graphics();
-    drawFactionOutline(outline, this.cells, this.getFactionOutlineColor(), TILE_SIZE);
-    this.add(outline);
 
     if (this.faction === 'player') {
       eventBus.emit('ship:updated', { shipCells: this.getCells(), stats: this.getStats() });
     }
+  }
+
+  triggerMuzzleFlash(gx: number, gy: number): void {
+    if (this.destroyedFlag || !this.scene) return;
+    const localX = gx * TILE_SIZE;
+    const localY = gy * TILE_SIZE - TILE_SIZE * 0.65;
+    const flash = this.scene.add
+      .image(localX, localY, ASSET_KEYS.muzzleFlash)
+      .setScale(0.58)
+      .setBlendMode(Phaser.BlendModes.ADD);
+    this.add(flash);
+    this.scene.tweens.add({
+      targets: flash,
+      scaleX: 0.9,
+      scaleY: 0.9,
+      alpha: 0,
+      duration: 60,
+      ease: 'Quad.easeOut',
+      onComplete: () => flash.destroy(),
+    });
   }
 
   grantInvulnerability(seconds: number): void { this.systems.grantInvulnerability(seconds); }
@@ -193,6 +253,8 @@ export class ShipEntity extends Phaser.GameObjects.Container {
       this.cells = [];
       this.removeAll(true);
       this.moduleSprites = [];
+      this.thrusterPlumes = [];
+      this.corePulseSprite = null;
       this.bodyRef.enable = false;
       this.setVisible(false);
       this.labelText?.setVisible(false);
@@ -209,14 +271,20 @@ export class ShipEntity extends Phaser.GameObjects.Container {
     for (const sprite of this.moduleSprites) {
       sprite.setTintFill(0xffffff);
     }
-    this.hitFlashTimer = this.scene.time.delayedCall(75, () => {
+    this.hitFlashTimer = this.scene.time.delayedCall(70, () => {
       if (!this.scene || this.destroyedFlag) return;
-      this.setCells(this.cells);
+      for (const sprite of this.moduleSprites) sprite.clearTint();
     });
   }
 
   updateFlight(dtSec: number, input: ShipControlInput): void {
     if (this.destroyedFlag) return;
+
+    this.pulseClock += dtSec;
+    if (this.corePulseSprite) {
+      const pulse = 0.45 + 0.25 * Math.sin(this.pulseClock * 3.8);
+      this.corePulseSprite.setAlpha(pulse).setScale(0.4 + pulse * 0.14);
+    }
 
     const efficiency = getPowerEfficiency(this.stats.powerBalance);
     const coreCell = this.cells.find((c) => c.gx === 0 && c.gy === 0);
@@ -243,8 +311,10 @@ export class ShipEntity extends Phaser.GameObjects.Container {
     const forwardY = -Math.cos(this.rotation);
     const accel = (this.stats.totalThrust / Math.max(1, this.stats.totalMass)) * efficiency * BASE_ACCEL_SCALE;
     const touchThrottle = input.touchThrottle ?? 0;
+    let thrustLevel = 0;
 
     if (touchThrottle > 0 && accel > 0) {
+      thrustLevel = Math.min(1, touchThrottle);
       if (input.usePointerAim) {
         this.bodyRef.velocity.x += (input.touchThrustX ?? 0) * accel * touchThrottle * dtSec;
         this.bodyRef.velocity.y += (input.touchThrustY ?? 0) * accel * touchThrottle * dtSec;
@@ -254,6 +324,7 @@ export class ShipEntity extends Phaser.GameObjects.Container {
       }
       this.emitThrusterParticles(dtSec, forwardX, forwardY);
     } else if (input.thrustForward && accel > 0) {
+      thrustLevel = 1;
       this.bodyRef.velocity.x += forwardX * accel * dtSec;
       this.bodyRef.velocity.y += forwardY * accel * dtSec;
       this.emitThrusterParticles(dtSec, forwardX, forwardY);
@@ -263,6 +334,26 @@ export class ShipEntity extends Phaser.GameObjects.Container {
       this.exhaustAccumulator = 0;
     } else {
       this.exhaustAccumulator = 0;
+    }
+
+    for (let i = 0; i < this.thrusterPlumes.length; i++) {
+      const plume = this.thrusterPlumes[i];
+      const flicker = 0.9 + 0.14 * Math.sin(this.pulseClock * 34 + i * 1.7);
+      const targetSy = (thrustLevel > 0 ? 0.55 + thrustLevel * 0.42 : 0.18) * flicker;
+      const targetSx = thrustLevel > 0 ? 0.56 : 0.36;
+      const targetAlpha = thrustLevel > 0 ? 0.88 : 0.22;
+      plume.setScale(targetSx, targetSy).setAlpha(targetAlpha);
+    }
+
+    if (this.damagedSparkOffsets.length > 0) {
+      this.damageSparkAcc += dtSec;
+      if (this.damageSparkAcc >= 0.28) {
+        this.damageSparkAcc = 0;
+        const off = this.damagedSparkOffsets[Math.floor(Math.random() * this.damagedSparkOffsets.length)];
+        const cos = Math.cos(this.rotation);
+        const sin = Math.sin(this.rotation);
+        this.sparkEmitter.emitParticleAt(this.x + off.x * cos - off.y * sin, this.y + off.x * sin + off.y * cos, 2);
+      }
     }
 
     this.bodyRef.velocity.scale(Math.exp(-(input.brake ? 5.5 : 0.65) * dtSec));
@@ -281,10 +372,10 @@ export class ShipEntity extends Phaser.GameObjects.Container {
     if (this.thrusterOffsets.length === 0) return;
 
     this.exhaustAccumulator += dtSec;
-    const emitInterval = 0.022;
+    const emitInterval = 0.026;
     if (this.exhaustAccumulator < emitInterval) return;
 
-    const bursts = Math.min(3, Math.floor(this.exhaustAccumulator / emitInterval));
+    const bursts = Math.min(2, Math.floor(this.exhaustAccumulator / emitInterval));
     this.exhaustAccumulator -= bursts * emitInterval;
 
     const cos = Math.cos(this.rotation);
@@ -293,7 +384,7 @@ export class ShipEntity extends Phaser.GameObjects.Container {
       const worldX = this.x + offset.x * cos - offset.y * sin;
       const worldY = this.y + offset.x * sin + offset.y * cos;
       for (let i = 0; i < bursts; i++) {
-        this.exhaustEmitter.emitParticleAt(worldX - forwardX * 4 + (Math.random() - 0.5) * 4, worldY - forwardY * 4 + (Math.random() - 0.5) * 4, 1);
+        this.exhaustEmitter.emitParticleAt(worldX - forwardX * 5 + (Math.random() - 0.5) * 4, worldY - forwardY * 5 + (Math.random() - 0.5) * 4, 1);
       }
     }
   }
@@ -325,6 +416,7 @@ export class ShipEntity extends Phaser.GameObjects.Container {
     this.hitFlashTimer?.remove(false);
     this.systems.destroy();
     this.exhaustEmitter.destroy();
+    this.sparkEmitter.destroy();
     this.labelText?.destroy();
     super.destroy(fromScene);
   }

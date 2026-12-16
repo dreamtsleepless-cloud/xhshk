@@ -5,6 +5,8 @@ export class WorldBackdrop {
   private readonly scene: Phaser.Scene;
   private readonly minZoom: number;
   private readonly starFar: Phaser.GameObjects.TileSprite;
+  private readonly nebulaA: Phaser.GameObjects.TileSprite;
+  private readonly nebulaB: Phaser.GameObjects.TileSprite;
   private readonly starMid: Phaser.GameObjects.TileSprite;
   private readonly starNear: Phaser.GameObjects.TileSprite;
   private readonly gridGraphics: Phaser.GameObjects.Graphics;
@@ -20,13 +22,25 @@ export class WorldBackdrop {
     const cy = cam.height * 0.5;
 
     this.starFar = scene.add.tileSprite(cx, cy, width, height, ASSET_KEYS.starsFar).setScrollFactor(0).setDepth(-100);
+    this.nebulaA = scene.add
+      .tileSprite(cx, cy, width, height, ASSET_KEYS.nebulaIndigo)
+      .setScrollFactor(0)
+      .setDepth(-99.5)
+      .setAlpha(0.58)
+      .setBlendMode(Phaser.BlendModes.SCREEN);
+    this.nebulaB = scene.add
+      .tileSprite(cx, cy, width, height, ASSET_KEYS.nebulaTeal)
+      .setScrollFactor(0)
+      .setDepth(-99.2)
+      .setAlpha(0.48)
+      .setBlendMode(Phaser.BlendModes.SCREEN);
     this.starMid = scene.add.tileSprite(cx, cy, width, height, ASSET_KEYS.starsMid).setScrollFactor(0).setDepth(-99);
     this.starNear = scene.add.tileSprite(cx, cy, width, height, ASSET_KEYS.starsNear).setScrollFactor(0).setDepth(-98);
 
     this.gridGraphics = scene.add.graphics().setDepth(-50);
-    this.gridGraphics.lineStyle(1, 0x38bdf8, 0.12);
+    this.gridGraphics.lineStyle(1, 0x38bdf8, 0.06);
     for (const radius of [240, 600, 1100, 1750]) this.gridGraphics.strokeCircle(0, 0, radius);
-    this.gridGraphics.lineStyle(1, 0x94a3b8, 0.14);
+    this.gridGraphics.lineStyle(1, 0x94a3b8, 0.07);
     this.gridGraphics.lineBetween(-320, 0, 320, 0);
     this.gridGraphics.lineBetween(0, -320, 0, 320);
 
@@ -38,24 +52,30 @@ export class WorldBackdrop {
     const h = gameSize.height / this.minZoom + 96;
     const cx = gameSize.width * 0.5;
     const cy = gameSize.height * 0.5;
-    for (const layer of [this.starFar, this.starMid, this.starNear]) {
+    for (const layer of [this.starFar, this.nebulaA, this.nebulaB, this.starMid, this.starNear]) {
       layer.setPosition(cx, cy);
       layer.setSize(w, h);
     }
   }
 
   update(scrollX: number, scrollY: number): void {
-    this.starFar.tilePositionX = scrollX * 0.14;
-    this.starFar.tilePositionY = scrollY * 0.14;
-    this.starMid.tilePositionX = scrollX * 0.34;
-    this.starMid.tilePositionY = scrollY * 0.34;
-    this.starNear.tilePositionX = scrollX * 0.62;
-    this.starNear.tilePositionY = scrollY * 0.62;
+    this.starFar.tilePositionX = scrollX * 0.1;
+    this.starFar.tilePositionY = scrollY * 0.1;
+    this.nebulaA.tilePositionX = scrollX * 0.16 + 120;
+    this.nebulaA.tilePositionY = scrollY * 0.16 + 80;
+    this.nebulaB.tilePositionX = scrollX * 0.24 - 160;
+    this.nebulaB.tilePositionY = scrollY * 0.24 + 210;
+    this.starMid.tilePositionX = scrollX * 0.32;
+    this.starMid.tilePositionY = scrollY * 0.32;
+    this.starNear.tilePositionX = scrollX * 0.58;
+    this.starNear.tilePositionY = scrollY * 0.58;
   }
 
   destroy(): void {
     this.scene.scale.off('resize', this.handleResize, this);
     this.starFar.destroy();
+    this.nebulaA.destroy();
+    this.nebulaB.destroy();
     this.starMid.destroy();
     this.starNear.destroy();
     this.gridGraphics.destroy();

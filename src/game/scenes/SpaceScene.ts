@@ -13,7 +13,7 @@ import { WORLD_TICK_INTERVAL_MS, applyWorldTickEvent } from '../../core/worldEve
 import { FleetDirector } from '../FleetDirector';
 import { generateProceduralAssets } from '../ProceduralAssets';
 import { ShipEntity, type ShipControlInput } from '../entities/ShipEntity';
-import { createStationVisuals, syncStationVisualOwnership, type StationVisual } from '../entities/StationEntity';
+import { createStationVisuals, syncStationVisualOwnership, updateStationVisuals, type StationVisual } from '../entities/StationEntity';
 import { CombatEffects } from '../managers/CombatEffects';
 import { CombatManager } from '../managers/CombatManager';
 import { DroneManager } from '../managers/DroneManager';
@@ -340,10 +340,7 @@ export class SpaceScene extends Phaser.Scene {
 
     cam.setZoom(Phaser.Math.Linear(cam.zoom, this.targetZoom, Math.min(1, dtSec * 10)));
     this.backdrop.update(cam.scrollX, cam.scrollY);
-    for (const station of this.stationVisuals) {
-      station.outerRing.rotation += 0.25 * dtSec;
-      station.innerRing.rotation -= 0.4 * dtSec;
-    }
+    updateStationVisuals(this.stationVisuals, dtSec, time);
 
     const coreHp = this.playerShip.getCoreHp();
     const shield = this.playerShip.getShield();

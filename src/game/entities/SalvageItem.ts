@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { getModuleDef } from '../../core/shipGrid';
-import { getModuleTextureKey } from '../ProceduralAssets';
+import { ASSET_KEYS } from '../ProceduralAssets';
+import { getOrBakeModuleTexture } from '../visuals/ModuleTextureBaker';
 
 export type SalvageKind = 'module' | 'commodity' | 'credits';
 
@@ -26,7 +27,8 @@ export class SalvageItem extends Phaser.GameObjects.Container {
   private vy: number;
   private readonly spinSpeed: number;
   private readonly halo: Phaser.GameObjects.Graphics;
-  private readonly itemBody: Phaser.GameObjects.GameObject;
+  private readonly glint: Phaser.GameObjects.Image;
+  private readonly itemBody: Phaser.GameObjects.Container | Phaser.GameObjects.Image;
   private pulsePhase = Math.random() * Math.PI * 2;
   private ageSec = 0;
   private expired = false;
@@ -43,16 +45,22 @@ export class SalvageItem extends Phaser.GameObjects.Container {
     this.payload = { ...payload };
     this.vx = vx;
     this.vy = vy;
-    this.spinSpeed = (Math.random() > 0.5 ? 1 : -1) * (0.6 + Math.random() * 1.1);
+    this.spinSpeed = (Math.random() > 0.5 ? 1 : -1) * (0.55 + Math.random() * 0.9);
 
     const glowColor = this.resolveGlowColor();
 
     this.halo = scene.add.graphics();
-    this.halo.fillStyle(glowColor, 0.16);
-    this.halo.fillCircle(0, 0, 17);
-    this.halo.lineStyle(1.5, glowColor, 0.72);
+    this.halo.lineStyle(1.2, glowColor, 0.45);
     this.halo.strokeCircle(0, 0, 14);
     this.add(this.halo);
+
+    this.glint = scene.add
+      .image(0, 0, ASSET_KEYS.particleGlow)
+      .setScale(0.7)
+      .setAlpha(0.28)
+      .setTint(glowColor)
+      .setBlendMode(Phaser.BlendModes.ADD);
+    this.add(this.glint);
 
     this.itemBody = this.createVisualBody(scene, glowColor);
     this.add(this.itemBody);
@@ -65,40 +73,26 @@ export class SalvageItem extends Phaser.GameObjects.Container {
     if (this.payload.kind === 'credits') return 0xfacc15;
     if (this.payload.kind === 'module') {
       const def = getModuleDef(this.payload.itemId);
-      return parseColor(def?.color, 0x38bdf8);
+      return def?.category === 'weapon' ? 0x38bdf8 : def?.category === 'shield' ? 0x22d3ee : parseColor(def?.color, 0x94a3b8);
     }
-    return parseColor(this.payload.color, 0x10b981);
+    return parseColor(this.payload.color, 0x38bdf8);
   }
 
-  private createVisualBody(scene: Phaser.Scene, color: number): Phaser.GameObjects.GameObject {
+  private createVisualBody(scene: Phaser.Scene, color: number): Phaser.GameObjects.Container | Phaser.GameObjects.Image {
     if (this.payload.kind === 'module') {
-      const img = scene.add.image(0, 0, getModuleTextureKey(this.payload.itemId));
-      img.setScale(0.86);
-      return img;
+      const holder = scene.add.container(0, 0);
+      const texKey = getOrBakeModuleTexture(scene, 'player', this.payload.itemId, 15);
+      const img = scene.add.image(0, 0, texKey).setScale(0.38);
+      const crack = scene.add.image(0, 0, ASSET_KEYS.damageCrackLight).setScale(0.38).setAlpha(0.75);
+      holder.add([img, crack]);
+      return holder;
     }
 
-    const g = scene.add.graphics();
     if (this.payload.kind === 'credits') {
-      g.fillStyle(0xfef08a, 1);
-      g.lineStyle(1.5, 0xca8a04, 1);
-      const pts = [
-        new Phaser.Geom.Point(0, -7),
-        new Phaser.Geom.Point(6, -3.5),
-        new Phaser.Geom.Point(6, 3.5),
-        new Phaser.Geom.Point(0, 7),
-        new Phaser.Geom.Point(-6, 3.5),
-        new Phaser.Geom.Point(-6, -3.5),
-      ];
-      g.fillPoints(pts, true);
-      g.strokePoints(pts, true);
-      return g;
+      return scene.add.image(0, 0, ASSET_KEYS.salvageCredit).setScale(0.82);
     }
 
-    g.fillStyle(color, 0.95);
-    g.lineStyle(1.5, 0xf8fafc, 0.85);
-    g.fillRoundedRect(-7, -7, 14, 14, 3);
-    g.strokeRoundedRect(-7, -7, 14, 14, 3);
-    return g;
+    return scene.add.image(0, 0, ASSET_KEYS.salvageCrate).setScale(0.78).setTint(color === 0x10b981 ? 0xffffff : color);
   }
 
   step(dtSec: number): void {
@@ -116,13 +110,12 @@ export class SalvageItem extends Phaser.GameObjects.Container {
     this.vx *= drag;
     this.vy *= drag;
 
-    if (this.itemBody instanceof Phaser.GameObjects.Image || this.itemBody instanceof Phaser.GameObjects.Graphics) {
-      this.itemBody.rotation += this.spinSpeed * dtSec;
-    }
+    this.itemBody.rotation += this.spinSpeed * dtSec;
 
-    this.pulsePhase += dtSec * 4.2;
-    const pulse = 0.88 + Math.sin(this.pulsePhase) * 0.14;
+    this.pulsePhase += dtSec * 3.8;
+    const pulse = 0.9 + Math.sin(this.pulsePhase) * 0.12;
     this.halo.setScale(pulse);
+    this.glint.setAlpha(0.18 + (Math.sin(this.pulsePhase * 1.4) * 0.5 + 0.5) * 0.24);
 
     if (this.ageSec > MAX_SALVAGE_AGE_SEC - 8) {
       const fade = Math.max(0.15, (MAX_SALVAGE_AGE_SEC - this.ageSec) / 8);

@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import { getModuleCatalog } from '../core/shipGrid';
-import { TILE_SIZE, type ModuleDefinition } from '../core/types';
+import { getOrBakeModuleTexture } from './visuals/ModuleTextureBaker';
 
 export const ASSET_KEYS = {
   particleGlow: 'particle_glow',
@@ -11,14 +11,20 @@ export const ASSET_KEYS = {
   starsFar: 'bg_stars_far',
   starsMid: 'bg_stars_mid',
   starsNear: 'bg_stars_near',
+  hexShield: 'fx_hex_shield',
+  thrusterPlume: 'fx_thruster_plume',
+  muzzleFlash: 'fx_muzzle_flash',
+  damageCrackLight: 'fx_damage_light',
+  damageCrackHeavy: 'fx_damage_heavy',
+  nebulaIndigo: 'bg_nebula_indigo',
+  nebulaTeal: 'bg_nebula_teal',
+  salvageCrate: 'fx_salvage_crate',
+  salvageCredit: 'fx_salvage_credit',
+  beaconDot: 'fx_beacon_dot',
 } as const;
 
 export function getModuleTextureKey(moduleId: string): string {
-  return `mod_${moduleId}`;
-}
-
-function parseHexColor(hex: string): number {
-  return Number.parseInt(hex.replace('#', ''), 16);
+  return `mod_player_${moduleId}_15`;
 }
 
 function createRng(seed: number): () => number {
@@ -29,244 +35,350 @@ function createRng(seed: number): () => number {
   };
 }
 
-function drawModuleDetail(g: Phaser.GameObjects.Graphics, def: ModuleDefinition, size: number): void {
-  const half = size / 2;
-  if (def.id === 'ram_prow') {
-    g.fillStyle(0xe2e8f0, 0.95);
-    g.fillTriangle(half, 1.5, 4, size - 5, size - 4, size - 5);
-    g.fillStyle(0x475569, 0.9);
-    g.fillTriangle(half, 6, 7.5, size - 6, size - 7.5, size - 6);
-    g.lineStyle(1.4, 0xfef08a, 0.85);
-    g.lineBetween(4, 11, 8, 5);
-    g.lineBetween(size - 4, 11, size - 8, 5);
-    return;
-  }
-  if (def.id === 'weapon_railgun') {
-    g.fillStyle(0x1e1b4b, 0.95);
-    g.fillRect(half - 4, 6, 8, size - 10);
-    g.fillStyle(0xa5b4fc, 0.98);
-    g.fillRect(half - 3.5, 0.5, 2, 16);
-    g.fillRect(half + 1.5, 0.5, 2, 16);
-    g.fillStyle(0x38bdf8, 0.95);
-    g.fillRect(half - 1, 2, 2, 12);
-    return;
-  }
-  if (def.id === 'weapon_scatter') {
-    g.fillStyle(0x3f0d1c, 0.95);
-    g.fillCircle(half, half + 3, 6);
-    g.fillStyle(0xfda4af, 0.95);
-    g.fillRect(half - 6, 2, 2.5, 9);
-    g.fillRect(half - 1.25, 1, 2.5, 10);
-    g.fillRect(half + 3.5, 2, 2.5, 9);
-    return;
-  }
-  switch (def.category) {
-    case 'core': {
-      g.fillStyle(0xe0f2fe, 0.92);
-      g.fillCircle(half, half - 1, 5);
-      g.lineStyle(1.5, 0x0284c7, 0.9);
-      g.strokeCircle(half, half - 1, 6.5);
-      g.fillStyle(0xffffff, 0.95);
-      g.fillTriangle(half, 3, half - 3.5, 8, half + 3.5, 8);
-      break;
-    }
-    case 'hull': {
-      g.lineStyle(1, 0x0f172a, 0.6);
-      g.lineBetween(4, half, size - 4, half);
-      g.lineBetween(half, 4, half, size - 4);
-      g.fillStyle(0xcbd5e1, 0.8);
-      g.fillCircle(5, 5, 1.1);
-      g.fillCircle(size - 5, 5, 1.1);
-      g.fillCircle(5, size - 5, 1.1);
-      g.fillCircle(size - 5, size - 5, 1.1);
-      break;
-    }
-    case 'thruster': {
-      g.fillStyle(0x1e293b, 0.95);
-      g.fillRect(5, size - 6, size - 10, 5);
-      g.fillStyle(0xfef08a, 0.95);
-      g.fillRect(7, size - 3, size - 14, 2);
-      g.lineStyle(1, 0xfff7ed, 0.55);
-      g.lineBetween(6, 7, size - 6, 7);
-      g.lineBetween(6, 11, size - 6, 11);
-      break;
-    }
-    case 'weapon': {
-      g.fillStyle(0x1e293b, 0.95);
-      g.fillCircle(half, half + 2, 5.5);
-      g.fillStyle(0xfecaca, 0.95);
-      g.fillRect(half - 4.5, 1, 2.5, 10);
-      g.fillRect(half + 2, 1, 2.5, 10);
-      g.fillStyle(0xffffff, 0.9);
-      g.fillCircle(half, half + 2, 2);
-      break;
-    }
-    case 'cargo': {
-      g.lineStyle(1.2, 0x713f12, 0.8);
-      g.strokeRect(4.5, 4.5, size - 9, size - 9);
-      g.lineBetween(5, 9, size - 5, 9);
-      g.lineBetween(5, 15, size - 5, 15);
-      g.fillStyle(0xfef9c3, 0.75);
-      g.fillRect(6, 6, 3, 2);
-      g.fillRect(size - 9, size - 8, 3, 2);
-      break;
-    }
-    case 'reactor': {
-      g.fillStyle(0x052e16, 0.9);
-      g.fillCircle(half, half, 6.5);
-      g.fillStyle(0x86efac, 0.95);
-      g.fillCircle(half, half, 4);
-      g.fillStyle(0xffffff, 0.9);
-      g.fillCircle(half - 1, half - 1, 1.5);
-      g.lineStyle(1.2, 0xbbf7d0, 0.8);
-      g.lineBetween(2, half, 6, half);
-      g.lineBetween(size - 6, half, size - 2, half);
-      break;
-    }
-    case 'shield': {
-      g.fillStyle(0x083344, 0.92);
-      g.fillCircle(half, half, 7);
-      g.lineStyle(1.6, 0xa5f3fc, 0.95);
-      g.strokeCircle(half, half, 6.2);
-      g.fillStyle(0xecfeff, 0.95);
-      g.fillCircle(half, half, 2.8);
-      break;
-    }
-    case 'utility': {
-      if (def.id === 'repair_bay') {
-        g.fillStyle(0x022c22, 0.88);
-        g.fillRoundedRect(4, 4, size - 8, size - 8, 3);
-        g.fillStyle(0xa7f3d0, 0.96);
-        g.fillRect(half - 2, 6, 4, size - 12);
-        g.fillRect(6, half - 2, size - 12, 4);
-      } else {
-        g.fillStyle(0x2e1065, 0.9);
-        g.fillRoundedRect(4, 4, size - 8, size - 8, 3);
-        g.lineStyle(1.3, 0xe9d5ff, 0.9);
-        g.lineBetween(7, 5, 7, size - 5);
-        g.lineBetween(size - 7, 5, size - 7, size - 5);
-        g.fillStyle(0xf5d0fe, 0.95);
-        g.fillTriangle(half, 6, half - 3, 12, half + 3, 12);
+function bakeHexShieldTexture(scene: Phaser.Scene): void {
+  if (scene.textures.exists(ASSET_KEYS.hexShield)) return;
+  const size = 256;
+  const cx = size * 0.5;
+  const cy = size * 0.5;
+  const radius = size * 0.45;
+  const tex = scene.textures.createCanvas(ASSET_KEYS.hexShield, size, size);
+  if (!tex) return;
+  const ctx = tex.getContext();
+
+  // 柔青色径向光晕底层
+  const radial = ctx.createRadialGradient(cx, cy, radius * 0.15, cx, cy, radius);
+  radial.addColorStop(0, 'rgba(6, 182, 212, 0.03)');
+  radial.addColorStop(0.68, 'rgba(34, 211, 238, 0.14)');
+  radial.addColorStop(0.92, 'rgba(56, 189, 248, 0.42)');
+  radial.addColorStop(1, 'rgba(186, 230, 253, 0)');
+  ctx.fillStyle = radial;
+  ctx.beginPath();
+  ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+  ctx.fill();
+
+  // 六边形蜂窝网格遮罩（边缘稍清晰，中心柔和淡出）
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(cx, cy, radius * 0.96, 0, Math.PI * 2);
+  ctx.clip();
+
+  const hexR = 13;
+  const stepX = hexR * 1.5;
+  const stepY = hexR * Math.sqrt(3);
+  ctx.lineWidth = 1.1;
+  for (let col = -12; col <= 12; col++) {
+    for (let row = -12; row <= 12; row++) {
+      const hx = cx + col * stepX;
+      const hy = cy + row * stepY + (Math.abs(col) % 2 === 1 ? stepY * 0.5 : 0);
+      const distRatio = Math.hypot(hx - cx, hy - cy) / radius;
+      if (distRatio > 1.06) continue;
+      const alpha = 0.08 + Math.pow(Math.min(1, distRatio), 1.6) * 0.28;
+      ctx.strokeStyle = `rgba(125, 211, 252, ${alpha.toFixed(3)})`;
+      ctx.beginPath();
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * Math.PI * 2;
+        const px = hx + Math.cos(a) * hexR;
+        const py = hy + Math.sin(a) * hexR;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
       }
-      break;
+      ctx.closePath();
+      ctx.stroke();
     }
   }
+  ctx.restore();
+
+  // 外缘亮青光环
+  ctx.strokeStyle = 'rgba(165, 243, 252, 0.88)';
+  ctx.lineWidth = 2.6;
+  ctx.beginPath();
+  ctx.arc(cx, cy, radius * 0.95, 0, Math.PI * 2);
+  ctx.stroke();
+
+  ctx.strokeStyle = 'rgba(224, 242, 254, 0.95)';
+  ctx.lineWidth = 1.1;
+  ctx.beginPath();
+  ctx.arc(cx, cy, radius * 0.95, 0, Math.PI * 2);
+  ctx.stroke();
+
+  tex.refresh();
 }
 
-function generateModuleTextures(scene: Phaser.Scene): void {
-  const s = TILE_SIZE;
-  for (const def of getModuleCatalog()) {
-    const key = getModuleTextureKey(def.id);
-    if (scene.textures.exists(key)) continue;
+function bakeThrusterPlumeTexture(scene: Phaser.Scene): void {
+  if (scene.textures.exists(ASSET_KEYS.thrusterPlume)) return;
+  const w = 32;
+  const h = 64;
+  const tex = scene.textures.createCanvas(ASSET_KEYS.thrusterPlume, w, h);
+  if (!tex) return;
+  const ctx = tex.getContext();
+  const cx = w * 0.5;
 
-    const g = scene.make.graphics({ x: 0, y: 0 }, false);
-    const baseColor = parseHexColor(def.color);
+  // 外焰柔和渐变（可按派系着色）
+  const outer = ctx.createRadialGradient(cx, 12, 2, cx, 24, 34);
+  outer.addColorStop(0, 'rgba(255, 255, 255, 0.96)');
+  outer.addColorStop(0.35, 'rgba(255, 255, 255, 0.68)');
+  outer.addColorStop(0.72, 'rgba(255, 255, 255, 0.22)');
+  outer.addColorStop(1, 'rgba(255, 255, 255, 0)');
+  ctx.fillStyle = outer;
+  ctx.beginPath();
+  ctx.moveTo(cx - 11, 2);
+  ctx.quadraticCurveTo(cx - 13, 26, cx, 62);
+  ctx.quadraticCurveTo(cx + 13, 26, cx + 11, 2);
+  ctx.closePath();
+  ctx.fill();
 
-    // 外框底色与主体填充
-    g.fillStyle(0x0b1120, 1);
-    g.fillRoundedRect(0, 0, s, s, 3);
-    g.fillStyle(baseColor, 1);
-    g.fillRoundedRect(1.5, 1.5, s - 3, s - 3, 2.5);
+  // 纯白热内芯
+  const core = ctx.createLinearGradient(cx, 2, cx, 36);
+  core.addColorStop(0, 'rgba(255, 255, 255, 1)');
+  core.addColorStop(0.55, 'rgba(255, 255, 255, 0.82)');
+  core.addColorStop(1, 'rgba(255, 255, 255, 0)');
+  ctx.fillStyle = core;
+  ctx.beginPath();
+  ctx.moveTo(cx - 5, 2);
+  ctx.quadraticCurveTo(cx - 4, 18, cx, 38);
+  ctx.quadraticCurveTo(cx + 4, 18, cx + 5, 2);
+  ctx.closePath();
+  ctx.fill();
 
-    // 左上高光倒角 & 右下阴影倒角
-    g.lineStyle(1.2, 0xffffff, 0.38);
-    g.lineBetween(2, 2, s - 3, 2);
-    g.lineBetween(2, 2, 2, s - 3);
-    g.lineStyle(1.2, 0x020617, 0.48);
-    g.lineBetween(2, s - 2.5, s - 2, s - 2.5);
-    g.lineBetween(s - 2.5, 2, s - 2.5, s - 2);
+  tex.refresh();
+}
 
-    drawModuleDetail(g, def, s);
-    g.generateTexture(key, s, s);
-    g.destroy();
-  }
+function bakeDamageTextures(scene: Phaser.Scene): void {
+  const bake = (key: string, heavy: boolean) => {
+    if (scene.textures.exists(key)) return;
+    const size = 48;
+    const tex = scene.textures.createCanvas(key, size, size);
+    if (!tex) return;
+    const ctx = tex.getContext();
+
+    // 焦黑灼痕
+    const scorch = ctx.createRadialGradient(24, 24, 3, 24, 24, heavy ? 22 : 16);
+    scorch.addColorStop(0, heavy ? 'rgba(10, 10, 12, 0.78)' : 'rgba(12, 12, 16, 0.5)');
+    scorch.addColorStop(1, 'rgba(12, 12, 16, 0)');
+    ctx.fillStyle = scorch;
+    ctx.fillRect(0, 0, size, size);
+
+    // 金属裂纹
+    ctx.strokeStyle = heavy ? 'rgba(9, 10, 14, 0.95)' : 'rgba(15, 23, 42, 0.85)';
+    ctx.lineWidth = heavy ? 2 : 1.4;
+    ctx.beginPath();
+    ctx.moveTo(10, 14);
+    ctx.lineTo(22, 22);
+    ctx.lineTo(34, 18);
+    ctx.moveTo(22, 22);
+    ctx.lineTo(18, 36);
+    if (heavy) {
+      ctx.moveTo(22, 22);
+      ctx.lineTo(36, 35);
+      ctx.moveTo(14, 28);
+      ctx.lineTo(28, 30);
+    }
+    ctx.stroke();
+
+    ctx.strokeStyle = 'rgba(248, 113, 113, 0.45)';
+    ctx.lineWidth = 0.8;
+    ctx.beginPath();
+    ctx.moveTo(11, 15);
+    ctx.lineTo(22, 23);
+    ctx.stroke();
+
+    tex.refresh();
+  };
+  bake(ASSET_KEYS.damageCrackLight, false);
+  bake(ASSET_KEYS.damageCrackHeavy, true);
 }
 
 function generateEffectTextures(scene: Phaser.Scene): void {
   if (!scene.textures.exists(ASSET_KEYS.particleGlow)) {
-    const g = scene.make.graphics({ x: 0, y: 0 }, false);
-    g.fillStyle(0xffffff, 0.16);
-    g.fillCircle(8, 8, 8);
-    g.fillStyle(0xffffff, 0.42);
-    g.fillCircle(8, 8, 5.2);
-    g.fillStyle(0xffffff, 0.95);
-    g.fillCircle(8, 8, 2.6);
-    g.generateTexture(ASSET_KEYS.particleGlow, 16, 16);
-    g.destroy();
+    const tex = scene.textures.createCanvas(ASSET_KEYS.particleGlow, 24, 24);
+    if (tex) {
+      const ctx = tex.getContext();
+      const grad = ctx.createRadialGradient(12, 12, 1, 12, 12, 12);
+      grad.addColorStop(0, 'rgba(255,255,255,1)');
+      grad.addColorStop(0.45, 'rgba(255,255,255,0.55)');
+      grad.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, 24, 24);
+      tex.refresh();
+    }
   }
 
-  if (!scene.textures.exists(ASSET_KEYS.projectilePulse)) {
-    const g = scene.make.graphics({ x: 0, y: 0 }, false);
-    g.fillStyle(0x38bdf8, 0.35);
-    g.fillRoundedRect(0, 0, 8, 18, 4);
-    g.fillStyle(0xbae6fd, 0.78);
-    g.fillRoundedRect(1.5, 1.5, 5, 15, 2.5);
-    g.fillStyle(0xffffff, 1);
-    g.fillRoundedRect(2.8, 3, 2.4, 12, 1.2);
-    g.generateTexture(ASSET_KEYS.projectilePulse, 8, 18);
-    g.destroy();
+  if (!scene.textures.exists(ASSET_KEYS.muzzleFlash)) {
+    const tex = scene.textures.createCanvas(ASSET_KEYS.muzzleFlash, 32, 32);
+    if (tex) {
+      const ctx = tex.getContext();
+      const g = ctx.createRadialGradient(16, 16, 1, 16, 16, 15);
+      g.addColorStop(0, 'rgba(255,255,255,1)');
+      g.addColorStop(0.4, 'rgba(224,242,254,0.75)');
+      g.addColorStop(1, 'rgba(56,189,248,0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, 32, 32);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(14.5, 4, 3, 24);
+      ctx.fillRect(4, 14.5, 24, 3);
+      tex.refresh();
+    }
   }
 
-  if (!scene.textures.exists(ASSET_KEYS.projectileRailgun)) {
-    const g = scene.make.graphics({ x: 0, y: 0 }, false);
-    g.fillStyle(0x818cf8, 0.45);
-    g.fillRoundedRect(0, 0, 6, 30, 3);
-    g.fillStyle(0xe0e7ff, 0.9);
-    g.fillRoundedRect(1.2, 1, 3.6, 28, 1.8);
-    g.fillStyle(0xffffff, 1);
-    g.fillRect(2.2, 2, 1.6, 26);
-    g.generateTexture(ASSET_KEYS.projectileRailgun, 6, 30);
-    g.destroy();
+  if (!scene.textures.exists(ASSET_KEYS.beaconDot)) {
+    const tex = scene.textures.createCanvas(ASSET_KEYS.beaconDot, 16, 16);
+    if (tex) {
+      const ctx = tex.getContext();
+      const g = ctx.createRadialGradient(8, 8, 1, 8, 8, 8);
+      g.addColorStop(0, 'rgba(255,255,255,1)');
+      g.addColorStop(0.45, 'rgba(255,255,255,0.65)');
+      g.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, 16, 16);
+      tex.refresh();
+    }
   }
 
-  if (!scene.textures.exists(ASSET_KEYS.projectileScatter)) {
-    const g = scene.make.graphics({ x: 0, y: 0 }, false);
-    g.fillStyle(0xfb7185, 0.48);
-    g.fillRoundedRect(0, 0, 6, 10, 3);
-    g.fillStyle(0xffffff, 0.95);
-    g.fillCircle(3, 5, 2);
-    g.generateTexture(ASSET_KEYS.projectileScatter, 6, 10);
-    g.destroy();
-  }
+  // 纯白高热核心 + 外晕白底纹理（ADD 模式下可受 tint 呈现强烈彩色发光外晕）
+  const bakeBolt = (key: string, w: number, h: number, coreW: number) => {
+    if (scene.textures.exists(key)) return;
+    const tex = scene.textures.createCanvas(key, w, h);
+    if (!tex) return;
+    const ctx = tex.getContext();
+    const g = ctx.createRadialGradient(w * 0.5, h * 0.5, 1, w * 0.5, h * 0.5, h * 0.5);
+    g.addColorStop(0, 'rgba(255,255,255,0.95)');
+    g.addColorStop(0.45, 'rgba(255,255,255,0.52)');
+    g.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect((w - coreW) * 0.5, 2, coreW, h - 4);
+    tex.refresh();
+  };
+  bakeBolt(ASSET_KEYS.projectilePulse, 14, 28, 3);
+  bakeBolt(ASSET_KEYS.projectileRailgun, 12, 46, 2.5);
+  bakeBolt(ASSET_KEYS.projectileScatter, 12, 18, 3.2);
 
   if (!scene.textures.exists(ASSET_KEYS.droneMini)) {
-    const g = scene.make.graphics({ x: 0, y: 0 }, false);
-    g.fillStyle(0xa855f7, 0.95);
-    g.fillTriangle(7, 1, 1, 13, 13, 13);
-    g.fillStyle(0xf5d0fe, 0.98);
-    g.fillTriangle(7, 3.5, 4, 11, 10, 11);
-    g.generateTexture(ASSET_KEYS.droneMini, 14, 14);
-    g.destroy();
+    const tex = scene.textures.createCanvas(ASSET_KEYS.droneMini, 24, 24);
+    if (tex) {
+      const ctx = tex.getContext();
+      ctx.fillStyle = '#64748b';
+      ctx.strokeStyle = '#090e18';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(12, 2);
+      ctx.lineTo(22, 19);
+      ctx.lineTo(12, 15);
+      ctx.lineTo(2, 19);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#7dd3fc';
+      ctx.beginPath();
+      ctx.arc(12, 11, 2.5, 0, Math.PI * 2);
+      ctx.fill();
+      tex.refresh();
+    }
+  }
+
+  if (!scene.textures.exists(ASSET_KEYS.salvageCrate)) {
+    const tex = scene.textures.createCanvas(ASSET_KEYS.salvageCrate, 28, 28);
+    if (tex) {
+      const ctx = tex.getContext();
+      ctx.fillStyle = '#475569';
+      ctx.strokeStyle = '#0f172a';
+      ctx.lineWidth = 2;
+      ctx.fillRect(4, 5, 20, 18);
+      ctx.strokeRect(4, 5, 20, 18);
+      ctx.fillStyle = '#94a3b8';
+      ctx.fillRect(6, 8, 16, 3);
+      ctx.fillRect(6, 17, 16, 3);
+      ctx.fillStyle = '#facc15';
+      ctx.fillRect(10, 5, 2, 18);
+      ctx.fillRect(16, 5, 2, 18);
+      tex.refresh();
+    }
+  }
+
+  if (!scene.textures.exists(ASSET_KEYS.salvageCredit)) {
+    const tex = scene.textures.createCanvas(ASSET_KEYS.salvageCredit, 24, 24);
+    if (tex) {
+      const ctx = tex.getContext();
+      const grad = ctx.createLinearGradient(4, 4, 20, 20);
+      grad.addColorStop(0, '#fef08a');
+      grad.addColorStop(0.55, '#eab308');
+      grad.addColorStop(1, '#854d0e');
+      ctx.fillStyle = grad;
+      ctx.strokeStyle = '#422006';
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * Math.PI * 2 - Math.PI / 2;
+        const px = 12 + Math.cos(a) * 9;
+        const py = 12 + Math.sin(a) * 9;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      tex.refresh();
+    }
+  }
+
+  bakeHexShieldTexture(scene);
+  bakeThrusterPlumeTexture(scene);
+  bakeDamageTextures(scene);
+}
+
+function generateNebulaClouds(scene: Phaser.Scene): void {
+  const specs = [
+    { key: ASSET_KEYS.nebulaIndigo, seed: 707, rgb: '30, 41, 92', altRgb: '15, 23, 56' },
+    { key: ASSET_KEYS.nebulaTeal, seed: 808, rgb: '14, 58, 78', altRgb: '15, 42, 54' },
+  ] as const;
+
+  for (const spec of specs) {
+    if (scene.textures.exists(spec.key)) continue;
+    const size = 512;
+    const tex = scene.textures.createCanvas(spec.key, size, size);
+    if (!tex) continue;
+    const ctx = tex.getContext();
+    const rng = createRng(spec.seed);
+
+    for (let i = 0; i < 10; i++) {
+      const cx = 110 + rng() * 292;
+      const cy = 110 + rng() * 292;
+      const r = 90 + rng() * 130;
+      const g = ctx.createRadialGradient(cx, cy, 4, cx, cy, r);
+      const col = i % 2 === 0 ? spec.rgb : spec.altRgb;
+      g.addColorStop(0, `rgba(${col}, 0.22)`);
+      g.addColorStop(0.55, `rgba(${col}, 0.09)`);
+      g.addColorStop(1, `rgba(${col}, 0)`);
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    tex.refresh();
   }
 }
 
 function generateStarfieldLayers(scene: Phaser.Scene): void {
   const tileSize = 512;
   const layers = [
-    { key: ASSET_KEYS.starsFar, seed: 101, count: 170, minR: 0.7, maxR: 1.2, solidBg: true },
-    { key: ASSET_KEYS.starsMid, seed: 202, count: 85, minR: 1.0, maxR: 1.7, solidBg: false },
-    { key: ASSET_KEYS.starsNear, seed: 303, count: 32, minR: 1.4, maxR: 2.2, solidBg: false },
+    { key: ASSET_KEYS.starsFar, seed: 101, count: 190, minR: 0.6, maxR: 1.15, solidBg: true },
+    { key: ASSET_KEYS.starsMid, seed: 202, count: 90, minR: 0.9, maxR: 1.6, solidBg: false },
+    { key: ASSET_KEYS.starsNear, seed: 303, count: 36, minR: 1.2, maxR: 2.1, solidBg: false },
   ] as const;
 
-  const palette = [0xe2e8f0, 0xbae6fd, 0xfef3c7, 0xc7d2fe, 0xffffff];
+  const palette = ['#e2e8f0', '#bae6fd', '#fef3c7', '#cbd5e1', '#ffffff'];
 
   for (const layer of layers) {
     if (scene.textures.exists(layer.key)) continue;
     const rng = createRng(layer.seed);
-    const g = scene.make.graphics({ x: 0, y: 0 }, false);
+    const tex = scene.textures.createCanvas(layer.key, tileSize, tileSize);
+    if (!tex) continue;
+    const ctx = tex.getContext();
 
     if (layer.solidBg) {
-      g.fillStyle(0x050814, 1);
-      g.fillRect(0, 0, tileSize, tileSize);
-      // 柔和星云色块
-      const nebulaColors = [0x1e1b4b, 0x0f172a, 0x0c4a6e];
-      for (let i = 0; i < 6; i++) {
-        const cx = rng() * tileSize;
-        const cy = rng() * tileSize;
-        const r = 70 + rng() * 90;
-        g.fillStyle(nebulaColors[i % nebulaColors.length], 0.14);
-        g.fillCircle(cx, cy, r);
-      }
+      ctx.fillStyle = '#040711';
+      ctx.fillRect(0, 0, tileSize, tileSize);
     }
 
     for (let i = 0; i < layer.count; i++) {
@@ -274,24 +386,37 @@ function generateStarfieldLayers(scene: Phaser.Scene): void {
       const y = rng() * tileSize;
       const r = layer.minR + rng() * (layer.maxR - layer.minR);
       const color = palette[Math.floor(rng() * palette.length)];
-      const alpha = layer.solidBg ? 0.35 + rng() * 0.45 : 0.55 + rng() * 0.45;
-      g.fillStyle(color, alpha);
-      g.fillCircle(x, y, r);
+      const alpha = layer.solidBg ? 0.28 + rng() * 0.48 : 0.45 + rng() * 0.52;
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.fill();
 
-      if (!layer.solidBg && r > 1.85) {
-        g.lineStyle(1, color, alpha * 0.55);
-        g.lineBetween(x - 4, y, x + 4, y);
-        g.lineBetween(x, y - 4, x, y + 4);
+      if (!layer.solidBg && r > 1.78) {
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 0.8;
+        ctx.globalAlpha = alpha * 0.5;
+        ctx.beginPath();
+        ctx.moveTo(x - 4.5, y);
+        ctx.lineTo(x + 4.5, y);
+        ctx.moveTo(x, y - 4.5);
+        ctx.lineTo(x, y + 4.5);
+        ctx.stroke();
       }
     }
-
-    g.generateTexture(layer.key, tileSize, tileSize);
-    g.destroy();
+    ctx.globalAlpha = 1;
+    tex.refresh();
   }
 }
 
 export function generateProceduralAssets(scene: Phaser.Scene): void {
-  generateModuleTextures(scene);
+  // 预烘焙常用玩家/海盗默认模块纹理，其余按需懒缓存
+  for (const def of getModuleCatalog()) {
+    getOrBakeModuleTexture(scene, 'player', def.id, 15);
+    getOrBakeModuleTexture(scene, 'pirate', def.id, 15);
+  }
   generateEffectTextures(scene);
+  generateNebulaClouds(scene);
   generateStarfieldLayers(scene);
 }

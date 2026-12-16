@@ -3,12 +3,23 @@ import { createInitialStations, getFactions } from '../../core/economy';
 import { PLAYER_BASE_COLOR, PLAYER_BASE_FACTION_ID } from '../../core/playerBase';
 import { STATION_SAFE_ZONE_RADIUS } from '../../core/sectorZones';
 import type { StationBeacon, StationRole, StationState } from '../../core/types';
+import { ASSET_KEYS } from '../ProceduralAssets';
+import { resolveFactionPalette } from '../visuals/MetallicPalette';
+import {
+  getOrBakeStationHubTexture,
+  getOrBakeStationRingTexture,
+  getStationBeaconOffsets,
+} from '../visuals/StationTextureBaker';
 
 export interface StationVisual {
   state: StationState;
   color: string;
+  scale: number;
   outerRing: Phaser.GameObjects.Container;
   innerRing: Phaser.GameObjects.Container;
+  ringImage: Phaser.GameObjects.Image;
+  hubImage: Phaser.GameObjects.Image;
+  navBeacons: Array<{ sprite: Phaser.GameObjects.Image; phaseOffset: number }>;
   label: Phaser.GameObjects.Text;
 }
 
@@ -18,19 +29,10 @@ const ROLE_TAG: Record<StationRole, string> = {
   outpost: '军工前哨',
 };
 
-function buildPolygonPoints(radius: number, sides: number): Phaser.Geom.Point[] {
-  const pts: Phaser.Geom.Point[] = [];
-  for (let i = 0; i < sides; i++) {
-    const angle = (i / sides) * Math.PI * 2 - Math.PI / 2;
-    pts.push(new Phaser.Geom.Point(Math.cos(angle) * radius, Math.sin(angle) * radius));
-  }
-  return pts;
-}
-
-function drawSafeZoneCircle(scene: Phaser.Scene, x: number, y: number, colorNum: number): void {
+function drawSafeZoneCircle(scene: Phaser.Scene, x: number, y: number): void {
   const g = scene.add.graphics().setDepth(4);
-  g.lineStyle(1.4, colorNum, 0.16);
-  const segs = 48;
+  g.lineStyle(1, 0x38bdf8, 0.11);
+  const segs = 64;
   for (let i = 0; i < segs; i += 2) {
     const a1 = (i / segs) * Math.PI * 2;
     const a2 = ((i + 1) / segs) * Math.PI * 2;
@@ -65,54 +67,40 @@ export function createStationVisuals(
     const faction = factionMap.get(st.factionId);
     const factionLabel = isPlayerFac ? '玩家势力' : (faction?.name ?? st.factionId);
     const colorHex = isPlayerFac ? PLAYER_BASE_COLOR : (faction?.color ?? '#38bdf8');
-    const colorNum = Number.parseInt(colorHex.replace('#', ''), 16);
     const role: StationRole = st.stationType ?? 'capital';
-    const scale = role === 'capital' ? 1.16 : role === 'outpost' ? 0.96 : 0.84;
-    const sides = role === 'capital' ? 8 : role === 'outpost' ? 4 : 6;
+    const scale = role === 'capital' ? 0.96 : role === 'outpost' ? 0.78 : 0.7;
+    const paletteId = resolveFactionPalette('convoy', st.factionId);
 
-    drawSafeZoneCircle(scene, st.x, st.y, colorNum);
+    drawSafeZoneCircle(scene, st.x, st.y);
 
     const root = scene.add.container(st.x, st.y).setDepth(10);
     const outerRing = scene.add.container(0, 0);
     const innerRing = scene.add.container(0, 0);
 
-    const outerG = scene.add.graphics();
-    outerG.lineStyle(2.5, colorNum, 0.62);
-    for (let i = 0; i < 4; i++) {
-      const start = i * (Math.PI / 2) + 0.18;
-      const end = (i + 1) * (Math.PI / 2) - 0.18;
-      outerG.beginPath();
-      outerG.arc(0, 0, 82 * scale, start, end, false);
-      outerG.strokePath();
-    }
-    outerG.lineStyle(1, 0xe2e8f0, 0.25);
-    outerG.strokeCircle(0, 0, 92 * scale);
-    outerRing.add(outerG);
+    const ringKey = getOrBakeStationRingTexture(scene, paletteId, role);
+    const hubKey = getOrBakeStationHubTexture(scene, paletteId, role);
 
-    const innerG = scene.add.graphics();
-    innerG.lineStyle(2, colorNum, 0.85);
-    const points = buildPolygonPoints(58 * scale, sides);
-    innerG.strokePoints(points, true);
-    for (const pt of points) {
-      innerG.fillStyle(colorNum, 0.95);
-      innerG.fillCircle(pt.x, pt.y, 3);
-    }
-    innerRing.add(innerG);
+    const ringImage = scene.add.image(0, 0, ringKey).setScale(scale);
+    outerRing.add(ringImage);
 
-    const coreG = scene.add.graphics();
-    coreG.fillStyle(0x0f172a, 0.96);
-    coreG.fillCircle(0, 0, 38 * scale);
-    coreG.lineStyle(3, colorNum, 0.95);
-    coreG.strokePoints(buildPolygonPoints(38 * scale, sides), true);
-    coreG.fillStyle(colorNum, 0.22);
-    coreG.fillCircle(0, 0, 24 * scale);
-    coreG.fillStyle(0xffffff, 0.9);
-    coreG.fillCircle(0, 0, 6);
+    const hubImage = scene.add.image(0, 0, hubKey).setScale(scale);
+    innerRing.add(hubImage);
+
+    const navBeacons: Array<{ sprite: Phaser.GameObjects.Image; phaseOffset: number }> = [];
+    for (const spec of getStationBeaconOffsets(role, scale)) {
+      const dot = scene.add
+        .image(spec.x, spec.y, ASSET_KEYS.beaconDot)
+        .setTint(spec.color)
+        .setScale(0.75)
+        .setBlendMode(Phaser.BlendModes.ADD);
+      innerRing.add(dot);
+      navBeacons.push({ sprite: dot, phaseOffset: spec.phaseOffset });
+    }
 
     const label = scene.add
-      .text(0, 108 * scale, `${st.name}\n[${factionLabel} · ${ROLE_TAG[role]}]`, {
+      .text(0, 148 * scale, `${st.name}\n[${factionLabel} · ${ROLE_TAG[role]}]`, {
         fontFamily: 'system-ui, -apple-system, sans-serif',
-        fontSize: '13px',
+        fontSize: '12px',
         color: isPlayerFac ? PLAYER_BASE_COLOR : '#f8fafc',
         align: 'center',
         stroke: '#020617',
@@ -121,8 +109,8 @@ export function createStationVisuals(
       })
       .setOrigin(0.5, 0);
 
-    root.add([outerRing, innerRing, coreG, label]);
-    visuals.push({ state: st, color: colorHex, outerRing, innerRing, label });
+    root.add([outerRing, innerRing, label]);
+    visuals.push({ state: st, color: colorHex, scale, outerRing, innerRing, ringImage, hubImage, navBeacons, label });
     beacons.push({
       id: st.id,
       name: st.name,
@@ -135,6 +123,17 @@ export function createStationVisuals(
   });
 
   return { visuals, beacons };
+}
+
+export function updateStationVisuals(visuals: readonly StationVisual[], dtSec: number, timeMs: number): void {
+  const t = timeMs * 0.004;
+  for (const st of visuals) {
+    st.outerRing.rotation += 0.14 * dtSec;
+    for (const b of st.navBeacons) {
+      const blink = Math.sin(t + b.phaseOffset) > 0.2 ? 0.95 : 0.18;
+      b.sprite.setAlpha(blink).setScale(blink > 0.5 ? 0.85 : 0.52);
+    }
+  }
 }
 
 export function syncStationVisualOwnership(
@@ -151,6 +150,11 @@ export function syncStationVisualOwnership(
   const factionLabel = isPlayerFac ? '玩家势力' : (faction?.name ?? nextState.factionId);
   const colorHex = isPlayerFac ? PLAYER_BASE_COLOR : (faction?.color ?? '#38bdf8');
   const role: StationRole = nextState.stationType ?? 'capital';
+  const paletteId = resolveFactionPalette('convoy', nextState.factionId);
+  const scene = visual.ringImage.scene;
+  visual.ringImage.setTexture(getOrBakeStationRingTexture(scene, paletteId, role)).setScale(visual.scale);
+  visual.hubImage.setTexture(getOrBakeStationHubTexture(scene, paletteId, role)).setScale(visual.scale);
+
   visual.color = colorHex;
   visual.label.setText(`${nextState.name}\n[${factionLabel} · ${ROLE_TAG[role]}]`);
   visual.label.setColor(colorHex);

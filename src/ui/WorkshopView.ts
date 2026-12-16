@@ -7,6 +7,7 @@ import {
   getValidPlacementCoords,
   resolvePlayerHullTier,
 } from '../core/workshop';
+import { getWorkshopModuleIconUrl } from './WorkshopModuleIcon';
 
 export interface WorkshopCallbacks {
   onInstall: (gx: number, gy: number, moduleId: string) => void;
@@ -95,7 +96,7 @@ export class WorkshopView {
     const hpNote = placed ? ` · 当前耐久 ${placed.hp}/${def.maxHp}` : '';
     el.innerHTML = `
       <div class="inspector-head">
-        <span class="mod-dot" style="background:${def.color}"></span>
+        <img class="mod-thumb" src="${getWorkshopModuleIconUrl(def.id)}" alt="" />
         <strong>${def.name}</strong>
         <span class="inspector-cat">${CATEGORY_LABEL[def.category]}</span>
         <span class="inspector-power ${powerCls}">${powerText}</span>
@@ -167,7 +168,7 @@ export class WorkshopView {
         btn.dataset.moduleId = modId;
         btn.innerHTML = `
           <div class="warehouse-item-top">
-            <span class="mod-dot" style="background:${def.color}"></span>
+            <img class="mod-thumb" src="${getWorkshopModuleIconUrl(def.id)}" alt="" />
             <span class="mod-name">${def.name}</span>
             <span class="mod-qty">x${qty}</span>
           </div>
@@ -239,10 +240,9 @@ export class WorkshopView {
           if (gx === 0 && gy === 0) cellEl.classList.add('is-core');
           else if (this.mode === 'uninstall') cellEl.classList.add('is-removable');
           if (hpPct < 100) cellEl.classList.add('is-damaged');
-          cellEl.style.setProperty('--cell-color', def?.color ?? '#64748b');
           cellEl.title = `${def?.name ?? placed.moduleId} (${placed.hp}/${def?.maxHp ?? '?'}) (${gx},${gy})`;
           cellEl.innerHTML = `
-            <span class="cell-code">${def ? (def.shortCode ?? CATEGORY_SHORT[def.category]) : '?'}</span>
+            <img class="cell-icon" src="${getWorkshopModuleIconUrl(placed.moduleId)}" alt="${def ? (def.shortCode ?? CATEGORY_SHORT[def.category]) : '?'}" />
             <span class="cell-hp-bar" style="width:${hpPct}%"></span>
           `;
           cellEl.addEventListener('mouseenter', () => this.updateInspector(inspector, placed.moduleId, placed));
