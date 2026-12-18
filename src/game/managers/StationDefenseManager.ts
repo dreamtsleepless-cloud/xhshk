@@ -180,10 +180,14 @@ export class StationDefenseManager {
         continue;
       }
       const alpha = Math.max(0.15, b.ttlMs / BEAM_LIFETIME_MS);
-      this.beamGraphics.lineStyle(5, 0x38bdf8, alpha * 0.45);
+      this.beamGraphics.lineStyle(10, 0x0284c7, alpha * 0.28);
       this.beamGraphics.lineBetween(b.x1, b.y1, b.x2, b.y2);
-      this.beamGraphics.lineStyle(2, 0xe0f2fe, alpha);
+      this.beamGraphics.lineStyle(4.5, 0x38bdf8, alpha * 0.65);
       this.beamGraphics.lineBetween(b.x1, b.y1, b.x2, b.y2);
+      this.beamGraphics.lineStyle(1.8, 0xf0f9ff, alpha);
+      this.beamGraphics.lineBetween(b.x1, b.y1, b.x2, b.y2);
+      this.beamGraphics.lineStyle(1.5, 0x7dd3fc, alpha * 0.85);
+      this.beamGraphics.strokeCircle(b.x2, b.y2, 8 + (1 - alpha) * 14);
     }
   }
 

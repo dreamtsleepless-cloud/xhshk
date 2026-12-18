@@ -1,6 +1,14 @@
 import type { CombatFaction } from '../../core/types';
 
-export type FactionPaletteId = 'player' | 'free_miners' | 'star_guild' | 'red_star_mercs' | 'pirate';
+export type FactionPaletteId =
+  | 'player'
+  | 'free_miners'
+  | 'star_guild'
+  | 'red_star_mercs'
+  | 'pirate'
+  | 'pirate_shark'
+  | 'pirate_phantom'
+  | 'pirate_sniper';
 
 export interface FactionVisualPalette {
   id: FactionPaletteId;
@@ -94,9 +102,56 @@ export const FACTION_PALETTES: Readonly<Record<FactionPaletteId, FactionVisualPa
     ringColor: 0xf97316,
     weathered: true,
   },
+  pirate_shark: {
+    id: 'pirate_shark',
+    plateLight: '#4a4046',
+    plateMid: '#2b2228',
+    plateDark: '#161115',
+    bevelHighlight: 'rgba(244, 244, 245, 0.34)',
+    bevelShadow: 'rgba(10, 10, 12, 0.88)',
+    trim: '#f43f5e',
+    trimSecondary: '#881337',
+    glow: '#fb7185',
+    exhaustHex: 0xf43f5e,
+    exhaustParticles: [0xfff1f2, 0xfda4af, 0xf43f5e, 0x9f1239],
+    ringColor: 0xf43f5e,
+    crimsonSlash: true,
+  },
+  pirate_phantom: {
+    id: 'pirate_phantom',
+    plateLight: '#484569',
+    plateMid: '#2c2946',
+    plateDark: '#171529',
+    bevelHighlight: 'rgba(224, 231, 255, 0.38)',
+    bevelShadow: 'rgba(9, 8, 22, 0.86)',
+    trim: '#a855f7',
+    trimSecondary: '#22d3ee',
+    glow: '#d8b4fe',
+    exhaustHex: 0xa855f7,
+    exhaustParticles: [0xfaf5ff, 0xd8b4fe, 0xa855f7, 0x6b21a8],
+    ringColor: 0xa855f7,
+  },
+  pirate_sniper: {
+    id: 'pirate_sniper',
+    plateLight: '#3f4552',
+    plateMid: '#222731',
+    plateDark: '#10131a',
+    bevelHighlight: 'rgba(248, 250, 252, 0.36)',
+    bevelShadow: 'rgba(2, 6, 23, 0.9)',
+    trim: '#f59e0b',
+    trimSecondary: '#b45309',
+    glow: '#fde047',
+    exhaustHex: 0xfbbf24,
+    exhaustParticles: [0xfffbeb, 0xfef08a, 0xf59e0b, 0x92400e],
+    ringColor: 0xfbbf24,
+    hazardStripes: true,
+  },
 };
 
 export function resolveFactionPalette(faction: CombatFaction, factionId?: string): FactionPaletteId {
+  if (factionId === 'pirate_shark' || factionId === 'pirate_phantom' || factionId === 'pirate_sniper') {
+    return factionId;
+  }
   if (faction === 'pirate' || factionId === 'pirate') return 'pirate';
   if (faction === 'player' || faction === 'wingman' || factionId === 'player_base') return 'player';
   if (factionId === 'free_miners' || factionId === 'star_guild' || factionId === 'red_star_mercs') {

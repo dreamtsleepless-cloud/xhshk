@@ -307,19 +307,20 @@ export class CombatManager {
     const fullyAbsorbed = (result.shieldAbsorbed ?? 0) >= damage && !result.destroyedCell && !result.coreDestroyed;
     if (fullyAbsorbed) {
       this.shieldSparkEmitter.emitParticleAt(hitX, hitY, 7);
+      this.effects?.spawnShieldRipple(target.x, target.y, hitX, hitY, target.getBoundingRadius() + 14);
       return;
     }
 
     this.sparkEmitter.emitParticleAt(hitX, hitY, 6);
     if (result.coreDestroyed) {
       this.explosionEmitter.emitParticleAt(target.x, target.y, 26);
-      this.effects?.spawnShockwave(target.x, target.y, 130, 0xf97316, 400);
+      this.effects?.spawnDebrisExplosion(target.x, target.y, 'core', 0xf97316);
       eventBus.emit('sfx:play', { kind: 'core_explosion' });
       this.scene.cameras.main.shake(200, 0.01);
     } else if (result.destroyedCell) {
       const pos = shipGridToWorld(target.x, target.y, target.rotation, result.destroyedCell.gx, result.destroyedCell.gy, TILE_SIZE);
       this.explosionEmitter.emitParticleAt(pos.x, pos.y, result.detachedCells.length > 0 ? 22 : 14);
-      this.effects?.spawnShockwave(pos.x, pos.y, result.detachedCells.length > 0 ? 85 : 52, 0xfef08a, 280);
+      this.effects?.spawnDebrisExplosion(pos.x, pos.y, 'module', 0xfacc15);
       eventBus.emit('sfx:play', { kind: 'module_break' });
       this.scene.cameras.main.shake(result.detachedCells.length > 0 ? 150 : 120, result.detachedCells.length > 0 ? 0.0065 : 0.005);
     } else {

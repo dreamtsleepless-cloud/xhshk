@@ -46,6 +46,9 @@ describe('shipGrid', () => {
       'pirate_carrier',
       'faction_vanguard',
       'boss_dreadnought',
+      'pirate_sniper',
+      'pirate_phantom_drone',
+      'pirate_shark_bruiser',
     ]);
 
     for (const bp of blueprints) {

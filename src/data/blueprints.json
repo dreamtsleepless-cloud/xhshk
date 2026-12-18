@@ -171,5 +171,61 @@
       { "gx": 0, "gy": 3, "moduleId": "reactor_mini" },
       { "gx": 1, "gy": 3, "moduleId": "thruster_ion" }
     ]
+  },
+  {
+    "id": "pirate_sniper",
+    "name": "猩红磁轨狙击舰",
+    "role": "pirate",
+    "tier": 2,
+    "cells": [
+      { "gx": 0, "gy": 0, "moduleId": "core_mk1" },
+      { "gx": 0, "gy": -1, "moduleId": "shield_gen" },
+      { "gx": 0, "gy": -2, "moduleId": "weapon_railgun" },
+      { "gx": -1, "gy": 0, "moduleId": "hull_scrap" },
+      { "gx": 1, "gy": 0, "moduleId": "hull_scrap" },
+      { "gx": 0, "gy": 1, "moduleId": "reactor_mini" },
+      { "gx": 0, "gy": 2, "moduleId": "reactor_mini" },
+      { "gx": -1, "gy": 1, "moduleId": "thruster_ion" },
+      { "gx": 1, "gy": 1, "moduleId": "thruster_ion" }
+    ]
+  },
+  {
+    "id": "pirate_phantom_drone",
+    "name": "幽影蜂群轻母",
+    "role": "pirate",
+    "tier": 2,
+    "cells": [
+      { "gx": 0, "gy": 0, "moduleId": "core_mk1" },
+      { "gx": 0, "gy": -1, "moduleId": "shield_gen" },
+      { "gx": -1, "gy": 0, "moduleId": "drone_bay" },
+      { "gx": 1, "gy": 0, "moduleId": "drone_bay" },
+      { "gx": 0, "gy": 1, "moduleId": "reactor_mini" },
+      { "gx": -1, "gy": 1, "moduleId": "reactor_mini" },
+      { "gx": 1, "gy": 1, "moduleId": "hull_scrap" },
+      { "gx": -1, "gy": 2, "moduleId": "thruster_ion" },
+      { "gx": 0, "gy": 2, "moduleId": "hull_scrap" },
+      { "gx": 1, "gy": 2, "moduleId": "thruster_ion" }
+    ]
+  },
+  {
+    "id": "pirate_shark_bruiser",
+    "name": "狂鲨重型破阵艇",
+    "role": "pirate",
+    "tier": 3,
+    "cells": [
+      { "gx": 0, "gy": 0, "moduleId": "core_mk1" },
+      { "gx": 0, "gy": -1, "moduleId": "hull_scrap" },
+      { "gx": 0, "gy": -2, "moduleId": "ram_prow" },
+      { "gx": -1, "gy": -2, "moduleId": "ram_prow" },
+      { "gx": 1, "gy": -2, "moduleId": "ram_prow" },
+      { "gx": -1, "gy": -1, "moduleId": "weapon_scatter" },
+      { "gx": 1, "gy": -1, "moduleId": "weapon_scatter" },
+      { "gx": -1, "gy": 0, "moduleId": "hull_scrap" },
+      { "gx": 1, "gy": 0, "moduleId": "hull_scrap" },
+      { "gx": 0, "gy": 1, "moduleId": "reactor_mini" },
+      { "gx": -1, "gy": 1, "moduleId": "thruster_ion" },
+      { "gx": 1, "gy": 1, "moduleId": "thruster_ion" },
+      { "gx": 0, "gy": 2, "moduleId": "thruster_ion" }
+    ]
   }
 ]

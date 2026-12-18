@@ -12,6 +12,8 @@ export class Projectile extends Phaser.GameObjects.Image {
   vx = 0;
   vy = 0;
   piercing = false;
+  trailLen = 22;
+  tintHex = 0x38bdf8;
   prevX = 0;
   prevY = 0;
   readonly hitCells = new Set<string>();
@@ -48,6 +50,12 @@ export class Projectile extends Phaser.GameObjects.Image {
     this.vy = vy;
     this.damage = damage;
     this.piercing = Boolean(options?.piercing);
+    this.tintHex = tint;
+    this.trailLen = this.piercing
+      ? 58
+      : options?.textureKey === ASSET_KEYS.projectileScatter
+        ? 14
+        : 24;
     this.hitCells.clear();
     this.remainingRange = range;
     const speed = Math.hypot(vx, vy);
@@ -86,9 +94,11 @@ export class Projectile extends Phaser.GameObjects.Image {
 
 export class ProjectilePool {
   private readonly pool: Projectile[] = [];
+  private readonly trailGraphics: Phaser.GameObjects.Graphics;
   private cursor = 0;
 
   constructor(scene: Phaser.Scene, size = 140) {
+    this.trailGraphics = scene.add.graphics().setDepth(24).setBlendMode(Phaser.BlendModes.ADD);
     for (let i = 0; i < size; i++) {
       this.pool.push(new Projectile(scene));
     }
@@ -119,10 +129,21 @@ export class ProjectilePool {
   }
 
   update(dtSec: number, deltaMs: number): void {
+    this.trailGraphics.clear();
     for (const proj of this.pool) {
-      if (proj.active) {
-        proj.step(dtSec, deltaMs);
-      }
+      if (!proj.active) continue;
+      proj.step(dtSec, deltaMs);
+      if (!proj.active) continue;
+      const spd = Math.hypot(proj.vx, proj.vy);
+      if (spd < 10) continue;
+      const ux = proj.vx / spd;
+      const uy = proj.vy / spd;
+      const tx = proj.x - ux * proj.trailLen;
+      const ty = proj.y - uy * proj.trailLen;
+      this.trailGraphics.lineStyle(proj.piercing ? 4.2 : 2.8, proj.tintHex, proj.piercing ? 0.52 : 0.36);
+      this.trailGraphics.lineBetween(tx, ty, proj.x, proj.y);
+      this.trailGraphics.lineStyle(proj.piercing ? 1.6 : 1.1, 0xffffff, proj.piercing ? 0.72 : 0.48);
+      this.trailGraphics.lineBetween(tx + ux * proj.trailLen * 0.45, ty + uy * proj.trailLen * 0.45, proj.x, proj.y);
     }
   }
 
@@ -131,6 +152,7 @@ export class ProjectilePool {
   }
 
   destroy(): void {
+    this.trailGraphics.destroy();
     for (const proj of this.pool) {
       proj.destroy();
     }

@@ -114,6 +114,7 @@ export class ShipEntity extends Phaser.GameObjects.Container {
   private lastStandingKey = '';
   private currentLabelInvScale = 1;
   private exhaustAccumulator = 0;
+  private rcsCooldownAcc = 0;
   private damageSparkAcc = 0;
   private pulseClock = Math.random() * Math.PI * 2;
   private hitFlashTimer?: Phaser.Time.TimerEvent;
@@ -423,6 +424,7 @@ export class ShipEntity extends Phaser.GameObjects.Container {
     const baseTurnRate = (coreCell ? getModuleDef(coreCell.moduleId)?.stats.turnRate : undefined) ?? 2.4;
     const massFactor = Phaser.Math.Clamp(24 / Math.max(12, this.stats.totalMass), 0.45, 1.25);
     const turnSpeed = baseTurnRate * efficiency * massFactor;
+    const prevRotation = this.rotation;
 
     if (input.turnLeft !== input.turnRight) {
       const dir = input.turnLeft ? -1 : 1;
@@ -510,13 +512,25 @@ export class ShipEntity extends Phaser.GameObjects.Container {
     }
 
     const palette = FACTION_PALETTES[this.paletteId];
+    const rotDelta = Math.abs(Phaser.Math.Angle.Wrap(this.rotation - prevRotation));
+    const angularSpeed = dtSec > 1e-4 ? rotDelta / dtSec : 0;
+    const curFinalSpeed = this.bodyRef.velocity.length();
+    this.rcsCooldownAcc += dtSec;
+    if ((angularSpeed > 1.6 || (input.brake && curFinalSpeed > 55)) && this.rcsCooldownAcc >= 0.065) {
+      this.rcsCooldownAcc = 0;
+      const sideSign = Math.random() > 0.5 ? 1 : -1;
+      const rcsDist = Math.max(12, this.boundingRadius * 0.72);
+      const sideAngle = this.rotation + sideSign * Math.PI * 0.5;
+      this.sparkEmitter.emitParticleAt(this.x + Math.sin(sideAngle) * rcsDist, this.y - Math.cos(sideAngle) * rcsDist, 1);
+    }
+
     this.vfxHelper.updateTrails(
       dtSec,
       this.x,
       this.y,
       this.rotation,
       this.thrusterOffsets,
-      this.bodyRef.velocity.length(),
+      curFinalSpeed,
       visualThrust,
       palette.exhaustHex,
     );

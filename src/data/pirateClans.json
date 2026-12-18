@@ -1,0 +1,50 @@
+[
+  {
+    "id": "rust_raiders",
+    "name": "铁锈劫掠帮",
+    "tag": "铁锈帮",
+    "description": "穿梭于碎星航道的惯犯劫匪，擅长近中距离侧袭与劫掠商队货船。",
+    "tactic": "raider",
+    "paletteId": "pirate",
+    "rings": ["mid", "outer"],
+    "blueprints": ["pirate_raider", "pirate_frigate"],
+    "signatureModules": ["weapon_pulse", "cargo_pod", "thruster_ion"],
+    "bonusCommodity": "scrap_metal"
+  },
+  {
+    "id": "shark_rammers",
+    "name": "狂鲨撞击帮",
+    "tag": "狂鲨帮",
+    "description": "把重型冲撞角焊满舰首的狂热派系，喜欢全速贴脸撞击并倾泻霰弹。",
+    "tactic": "rammer",
+    "paletteId": "pirate_shark",
+    "rings": ["mid", "outer"],
+    "blueprints": ["pirate_rammer", "pirate_shark_bruiser"],
+    "signatureModules": ["ram_prow", "weapon_scatter", "thruster_ion"],
+    "bonusCommodity": "contraband_powder"
+  },
+  {
+    "id": "phantom_swarm",
+    "name": "幽灵无人机教团",
+    "tag": "幽灵教",
+    "description": "盘踞深空盲区的无人机改造狂信徒，依靠护盾、自修与蜂群远距风筝猎物。",
+    "tactic": "kiter",
+    "paletteId": "pirate_phantom",
+    "rings": ["mid", "outer"],
+    "blueprints": ["pirate_phantom_drone", "pirate_carrier"],
+    "signatureModules": ["drone_bay", "shield_gen", "repair_bay"],
+    "bonusCommodity": "pulse_chip"
+  },
+  {
+    "id": "crimson_snipers",
+    "name": "猩红磁轨狙击团",
+    "tag": "磁轨团",
+    "description": "行踪诡秘的精准射手集团，在视距边缘拉出红色激光锁定后发射穿甲磁轨。",
+    "tactic": "sniper",
+    "paletteId": "pirate_sniper",
+    "rings": ["mid", "outer"],
+    "blueprints": ["pirate_sniper"],
+    "signatureModules": ["weapon_railgun", "reactor_mini", "shield_gen"],
+    "bonusCommodity": "fuel_cell"
+  }
+]

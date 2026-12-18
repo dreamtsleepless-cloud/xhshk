@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { getCommodityCatalog, getCommodityDef, getUsedCargoVolume } from '../../core/economy';
 import { eventBus } from '../../core/eventBus';
+import type { PirateClanDef } from '../../core/pirateClans';
 import { getZonePirateSpawnConfig } from '../../core/sectorZones';
 import { getModuleDef } from '../../core/shipGrid';
 import type { PlayerState, RiskRing } from '../../core/types';
@@ -36,7 +37,7 @@ export class SalvageManager {
     );
   }
 
-  spawnPirateCoreLoot(x: number, y: number, ring: RiskRing = 'mid'): void {
+  spawnPirateCoreLoot(x: number, y: number, ring: RiskRing = 'mid', clan?: PirateClanDef): void {
     const cfg = getZonePirateSpawnConfig(ring);
     const creditAmount = Math.round((55 + Math.floor(Math.random() * 55)) * cfg.lootMultiplier);
     const angle = Math.random() * Math.PI * 2;
@@ -48,10 +49,26 @@ export class SalvageManager {
       Math.sin(angle) * 55,
     );
 
-    if (cfg.rareModuleChance > 0 && Math.random() < cfg.rareModuleChance) {
-      const rarePool = ['ram_prow', 'shield_gen', 'repair_bay', 'drone_bay', 'weapon_railgun', 'weapon_scatter'];
+    const modChance = cfg.rareModuleChance + (clan ? 0.12 : 0);
+    if (modChance > 0 && Math.random() < modChance) {
+      const rarePool = clan?.signatureModules.length
+        ? clan.signatureModules
+        : ['ram_prow', 'shield_gen', 'repair_bay', 'drone_bay', 'weapon_railgun', 'weapon_scatter'];
       const modId = rarePool[Math.floor(Math.random() * rarePool.length)];
       this.spawnModule(x, y, modId, -Math.cos(angle) * 65, -Math.sin(angle) * 65);
+    }
+
+    if (clan?.bonusCommodity) {
+      const bonusDef = getCommodityDef(clan.bonusCommodity);
+      if (bonusDef) {
+        this.spawnItem(
+          x,
+          y,
+          { kind: 'commodity', itemId: bonusDef.id, quantity: ring === 'outer' ? 2 : 1, color: bonusDef.color },
+          Math.cos(angle + 1.2) * 62,
+          Math.sin(angle + 1.2) * 62,
+        );
+      }
     }
 
     const commodities = getCommodityCatalog();

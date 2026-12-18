@@ -35,6 +35,7 @@ import { StationDefenseManager } from '../managers/StationDefenseManager';
 import { WingmanBrain } from '../managers/WingmanBrain';
 import { WorldBackdrop } from '../managers/WorldBackdrop';
 import { type Quality25D, load25DQuality } from '../visuals/Depth25D';
+import { SectorLandmarks } from '../visuals/SectorLandmarks';
 
 const MIN_ZOOM = 0.45;
 const MAX_ZOOM = 1.5;
@@ -49,6 +50,7 @@ export class SpaceScene extends Phaser.Scene {
   private stationVisuals: StationVisual[] = [];
   private stationBeacons: StationBeacon[] = [];
   private backdrop!: WorldBackdrop;
+  private landmarks!: SectorLandmarks;
   private combatEffects!: CombatEffects;
   private combatManager!: CombatManager;
   private droneManager!: DroneManager;
@@ -107,6 +109,7 @@ export class SpaceScene extends Phaser.Scene {
     const stations = createStationVisuals(this, initialStations);
     this.stationVisuals = stations.visuals;
     this.stationBeacons = stations.beacons;
+    this.landmarks = new SectorLandmarks(this, this.stationVisuals.map((v) => v.state));
 
     this.createPlayer(saved);
     this.lastDockedStationName = saved?.lastDockedStationName;
@@ -280,6 +283,7 @@ export class SpaceScene extends Phaser.Scene {
       for (const unsub of this.unsubscribers) unsub();
       this.unsubscribers = [];
       this.backdrop.destroy();
+      this.landmarks.destroy();
       this.combatEffects.destroy();
       this.combatManager.destroy();
       this.droneManager.destroy();
@@ -408,6 +412,7 @@ export class SpaceScene extends Phaser.Scene {
 
     cam.setZoom(Phaser.Math.Linear(cam.zoom, this.targetZoom, Math.min(1, dtSec * 10)));
     this.backdrop.update(cam.scrollX, cam.scrollY);
+    this.landmarks.update(dtSec, time, cam, this.playerShip.getVelocity());
     const camCenterX = cam.scrollX + cam.width * 0.5;
     const camCenterY = cam.scrollY + cam.height * 0.5;
     updateStationVisuals(
@@ -656,9 +661,10 @@ export class SpaceScene extends Phaser.Scene {
         if (this.playerBaseDirector.handleHostileDestroyed(pirate, this.salvageManager)) return;
         const modTotals = getActiveModifierTotals(this.playerState, simTimeSec);
         const lootTier = this.pirateManager.getPirateLootTier(pirate);
-        this.salvageManager.spawnPirateCoreLoot(pirate.x, pirate.y, lootTier);
+        const clan = this.pirateManager.getPirateClan(pirate);
+        this.salvageManager.spawnPirateCoreLoot(pirate.x, pirate.y, lootTier, clan);
         if (modTotals.rareDropMultiplier > 1) {
-          this.salvageManager.spawnPirateCoreLoot(pirate.x + 18, pirate.y - 18, lootTier);
+          this.salvageManager.spawnPirateCoreLoot(pirate.x + 18, pirate.y - 18, lootTier, clan);
         }
         if (getRiskRing(pirate.x, pirate.y) === 'outer' && Math.random() < 0.65) {
           const keyRes = grantStargateKey(this.playerState);
@@ -670,7 +676,10 @@ export class SpaceScene extends Phaser.Scene {
         this.pirateManager.markDestroyed(pirate);
         this.fleetDirector.handlePirateDestroyed(pirate, this.playerState);
         eventBus.emit('pirate:destroyed', { isBoss: false });
-        eventBus.emit('ui:toast', { message: '击毁海盗船！残骸已散落太空', level: 'success' });
+        eventBus.emit('ui:toast', {
+          message: clan ? `击毁【${clan.tag}】海盗！专属战利品与残骸已散落` : '击毁海盗船！残骸已散落太空',
+          level: 'success',
+        });
       },
       onShipDamaged: (target: ShipEntity, attackerFaction: import('../../core/types').CombatFaction) => {
         if (target === this.playerShip) {
