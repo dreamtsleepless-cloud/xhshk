@@ -6,6 +6,8 @@ export type { CombatFaction };
 
 export class Projectile extends Phaser.GameObjects.Image {
   owner: CombatFaction = 'player';
+  ownerFactionId = 'player';
+  ownerShipId = '';
   damage = 10;
   vx = 0;
   vy = 0;
@@ -35,7 +37,7 @@ export class Projectile extends Phaser.GameObjects.Image {
     range: number,
     owner: CombatFaction,
     tint: number,
-    options?: { piercing?: boolean; textureKey?: string },
+    options?: { piercing?: boolean; textureKey?: string; ownerFactionId?: string; ownerShipId?: string },
   ): void {
     this.setTexture(options?.textureKey ?? ASSET_KEYS.projectilePulse);
     this.setPosition(x, y);
@@ -52,6 +54,8 @@ export class Projectile extends Phaser.GameObjects.Image {
     this.maxLifetimeMs = speed > 0 ? Math.max(300, (range / speed) * 1000 + 200) : 1000;
     this.ageMs = 0;
     this.owner = owner;
+    this.ownerFactionId = options?.ownerFactionId ?? owner;
+    this.ownerShipId = options?.ownerShipId ?? '';
     this.setTint(tint);
     this.setActive(true);
     this.setVisible(true);
@@ -100,7 +104,7 @@ export class ProjectilePool {
     range: number,
     owner: CombatFaction,
     tint: number,
-    options?: { piercing?: boolean; textureKey?: string },
+    options?: { piercing?: boolean; textureKey?: string; ownerFactionId?: string; ownerShipId?: string },
   ): Projectile {
     for (const proj of this.pool) {
       if (!proj.active) {

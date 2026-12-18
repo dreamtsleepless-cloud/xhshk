@@ -3,12 +3,13 @@ import { eventBus } from '../../core/eventBus';
 import {
   PLAYER_BASE_COLOR,
   PLAYER_BASE_FACTION_ID,
+  BASE_CONVOY_SPEED,
   createPlayerBaseSafeZoneProxy,
   normalizePlayerBase,
   resolveBaseConvoyRescue,
   tickPlayerBase,
 } from '../../core/playerBase';
-import { STATION_SAFE_ZONE_RADIUS } from '../../core/sectorZones';
+import { STATION_SAFE_ZONE_RADIUS, getStationTurretRange } from '../../core/sectorZones';
 import { createShipFromBlueprint } from '../../core/shipGrid';
 import type { DockHint, PlayerBaseState, PlayerState, StationState } from '../../core/types';
 import { ShipEntity } from '../entities/ShipEntity';
@@ -71,18 +72,26 @@ export class PlayerBaseDirector {
     for (const b of this.navBeacons) b.sprite.setVisible(claimed);
 
     if (claimed) {
-      this.safeZoneGraphics.lineStyle(1, 0x38bdf8, 0.12);
+      const turretRange = getStationTurretRange({ stationType: 'capital' });
+      this.safeZoneGraphics.lineStyle(1.4, 0x14b8a6, 0.24);
+      this.safeZoneGraphics.strokeCircle(x, y, turretRange);
+      this.safeZoneGraphics.lineStyle(1, 0x38bdf8, 0.08);
       for (let i = 0; i < 64; i += 2) {
         this.safeZoneGraphics.beginPath();
         this.safeZoneGraphics.arc(x, y, STATION_SAFE_ZONE_RADIUS, (i / 64) * Math.PI * 2, ((i + 1) / 64) * Math.PI * 2, false);
         this.safeZoneGraphics.strokePath();
       }
-      this.label.setText(`${name}\n[私人母港 · Lv.${level}]`);
+      this.label.setText(`★ ${name}\n[私人母港 · Lv.${level}]`);
       this.label.setColor(PLAYER_BASE_COLOR);
     } else {
-      this.label.setText(`${name}\n[${garrisonCleared ? '已肃清 · 按F停靠占领' : '无主 · 海盗守军盘踞'}]`);
+      this.label.setText(`${garrisonCleared ? '◈' : '☠'} ${name}\n[${garrisonCleared ? '已肃清 · 按F停靠占领' : '无主 · 海盗守军盘踞'}]`);
       this.label.setColor('#cbd5e1');
     }
+  }
+
+  updateZoomScale(cameraZoom: number): void {
+    const invScale = Phaser.Math.Clamp(1 / Math.max(0.45, cameraZoom), 1, 1.75);
+    this.label.setScale(invScale);
   }
 
   update(
@@ -117,7 +126,7 @@ export class PlayerBaseDirector {
       }
     }
 
-    this.updateOwnConvoyVisual(dtSec, nowMs, playerShip, combat);
+    this.updateOwnConvoyVisual(dtSec, nowMs, playerShip, stations, combat);
   }
 
   private updateGarrison(dtSec: number, nowMs: number, playerShip: ShipEntity, combat: CombatManager): void {
@@ -156,7 +165,13 @@ export class PlayerBaseDirector {
     }
   }
 
-  private updateOwnConvoyVisual(dtSec: number, nowMs: number, playerShip: ShipEntity, combat: CombatManager): void {
+  private updateOwnConvoyVisual(
+    dtSec: number,
+    nowMs: number,
+    playerShip: ShipEntity,
+    stations: readonly StationState[],
+    combat: CombatManager,
+  ): void {
     const c = this.baseState.activeConvoy;
     if (!c || Math.hypot(c.x - playerShip.x, c.y - playerShip.y) > 2100) {
       this.ownConvoyEntity?.destroy();
@@ -166,12 +181,60 @@ export class PlayerBaseDirector {
       return;
     }
 
+    const targetSt = stations.find((s) => s.id === c.targetStationId);
+    const destX = c.returning ? this.baseState.x : (targetSt?.x ?? this.baseState.x);
+    const destY = c.returning ? this.baseState.y : (targetSt?.y ?? this.baseState.y);
+    const routeDx = destX - c.x;
+    const routeDy = destY - c.y;
+    const routeDist = Math.hypot(routeDx, routeDy);
+    const dirX = routeDist > 1e-4 ? routeDx / routeDist : 0;
+    const dirY = routeDist > 1e-4 ? routeDy / routeDist : -1;
+
     if (!this.ownConvoyEntity || this.ownConvoyEntity.isDestroyed()) {
       this.ownConvoyEntity = new ShipEntity(this.scene, c.x, c.y, createShipFromBlueprint('convoy_freighter'), {
         faction: 'convoy', factionId: PLAYER_BASE_FACTION_ID, label: `[${this.baseState.name}] 自有商队`, labelColor: '#5eead4',
       });
+      this.ownConvoyEntity.rotation = Math.atan2(dirY, dirX) + Math.PI / 2;
+      this.ownConvoyEntity.setVelocity(dirX * BASE_CONVOY_SPEED, dirY * BASE_CONVOY_SPEED);
     }
-    this.ownConvoyEntity.setPosition(c.x, c.y);
+
+    if (c.distressActive) {
+      const attacker = this.ambushPirates.find((p) => !p.isDestroyed());
+      this.ownConvoyEntity.updateFlight(dtSec, {
+        thrustForward: false,
+        thrustReverse: false,
+        brake: true,
+        turnLeft: false,
+        turnRight: false,
+        aimWorldX: attacker ? attacker.x : destX,
+        aimWorldY: attacker ? attacker.y : destY,
+        usePointerAim: true,
+      });
+    } else {
+      const lookAhead = Math.min(routeDist, 90);
+      const leadX = c.x + dirX * lookAhead;
+      const leadY = c.y + dirY * lookAhead;
+      const driftDist = Math.hypot(c.x - this.ownConvoyEntity.x, c.y - this.ownConvoyEntity.y);
+      if (driftDist > 320) {
+        this.ownConvoyEntity.setPosition(c.x, c.y);
+        this.ownConvoyEntity.rotation = Math.atan2(dirY, dirX) + Math.PI / 2;
+      }
+      const distToLead = Math.hypot(leadX - this.ownConvoyEntity.x, leadY - this.ownConvoyEntity.y);
+      const targetSpeed = Phaser.Math.Clamp(distToLead * 2.1, 65, BASE_CONVOY_SPEED * 1.45);
+      const curSpeed = this.ownConvoyEntity.getSpeed();
+      const cruiseThrottle = Phaser.Math.Clamp((targetSpeed - curSpeed) / 45 + 0.35, 0.35, 1);
+      this.ownConvoyEntity.updateFlight(dtSec, {
+        thrustForward: false,
+        thrustReverse: false,
+        brake: false,
+        turnLeft: false,
+        turnRight: false,
+        aimWorldX: leadX,
+        aimWorldY: leadY,
+        usePointerAim: true,
+        cruiseThrottle,
+      });
+    }
 
     if (c.distressActive && this.ambushPirates.length === 0) {
       for (let i = 0; i < 2; i++) {
@@ -246,6 +309,9 @@ export class PlayerBaseDirector {
   }
 
   getSafeZoneStation(): StationState | null { return createPlayerBaseSafeZoneProxy(this.baseState); }
+  getOwnConvoyShip(): ShipEntity | null {
+    return this.ownConvoyEntity && !this.ownConvoyEntity.isDestroyed() ? this.ownConvoyEntity : null;
+  }
   getHostileShips(): ShipEntity[] { return [...this.garrisonShips, ...this.ambushPirates].filter((s) => !s.isDestroyed()); }
   getBaseState(): PlayerBaseState { return normalizePlayerBase(this.baseState); }
 

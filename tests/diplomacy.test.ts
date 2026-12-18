@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyPlayerDiplomacyImpact, isHostilePair } from '../src/core/diplomacy';
+import { applyPlayerDiplomacyImpact, formatStandingName, getDiplomacyBadge, isHostilePair } from '../src/core/diplomacy';
 import { getCommodityPrice } from '../src/core/economy';
 import { MAX_CONVOYS, MAX_INVASIONS, createInitialWorldState, tickWorld } from '../src/core/worldSim';
 
@@ -110,5 +110,23 @@ describe('diplomacy and station capture', () => {
     expect(isHostilePair('star_guild', 'free_miners', diplomacy)).toBe(false);
     expect(isHostilePair('star_guild', 'red_star_mercs', diplomacy)).toBe(true);
     expect(isHostilePair('star_guild', 'star_guild', diplomacy)).toBe(false);
+  });
+
+  it('provides distinct diplomacy badge symbols and formatted names for all standings and pirates', () => {
+    const war = getDiplomacyBadge('war');
+    const hostile = getDiplomacyBadge('hostile');
+    const neutral = getDiplomacyBadge('neutral');
+    const allied = getDiplomacyBadge('allied');
+    const pirate = getDiplomacyBadge('neutral', true);
+
+    expect(war.symbol).toBe('⚔');
+    expect(hostile.symbol).toBe('☠');
+    expect(neutral.symbol).toBe('◈');
+    expect(allied.symbol).toBe('★');
+    expect(pirate.symbol).toBe('☠');
+    expect(pirate.standing).toBe('war');
+    expect(new Set([war.symbol, hostile.symbol, neutral.symbol, allied.symbol]).size).toBe(4);
+    expect(formatStandingName('allied', '星际商会')).toBe('★ 星际商会');
+    expect(formatStandingName('neutral', '狂鲨撞击艇', true)).toBe('☠ 狂鲨撞击艇');
   });
 });

@@ -410,7 +410,17 @@ export class SpaceScene extends Phaser.Scene {
     this.backdrop.update(cam.scrollX, cam.scrollY);
     const camCenterX = cam.scrollX + cam.width * 0.5;
     const camCenterY = cam.scrollY + cam.height * 0.5;
-    updateStationVisuals(this.stationVisuals, dtSec, time, camCenterX, camCenterY, this.quality25D);
+    updateStationVisuals(
+      this.stationVisuals,
+      dtSec,
+      time,
+      camCenterX,
+      camCenterY,
+      this.quality25D,
+      cam.zoom,
+      (factionId) => resolvePlayerFactionStanding(factionId, this.playerState.reputation, this.playerState.playerDiplomacy),
+    );
+    this.playerBaseDirector.updateZoomScale(cam.zoom);
     this.renderLockReticle(time);
 
     const coreHp = this.playerShip.getCoreHp();
@@ -590,7 +600,10 @@ export class SpaceScene extends Phaser.Scene {
     const simTimeSec = this.fleetDirector.getSimTimeSec();
     const safeBase = this.playerBaseDirector.getSafeZoneStation();
     const defenseStations = safeBase ? [...stationStates, safeBase] : stationStates;
-    this.pirateManager.update(dtSec, delta, time, this.playerShip, this.combatManager, defenseStations);
+    this.pirateManager.update(
+      dtSec, delta, time, this.playerShip, this.combatManager, defenseStations,
+      convoyShips, this.fleetDirector.getSectorUnrest(),
+    );
     this.encounterDirector.update(dtSec, time, simTimeSec, this.playerShip, this.playerState, this.combatManager);
     this.poiDirector.update(dtSec, time, simTimeSec, this.playerShip, this.playerState, stationStates, PLAYER_BASE_COORDS, this.combatManager, this.salvageManager);
     this.playerBaseDirector.update(dtSec, time, this.playerShip, this.playerState, stationStates, this.combatManager);
@@ -605,7 +618,7 @@ export class SpaceScene extends Phaser.Scene {
       const facA = a.faction === 'pirate' ? 'pirate' : a.faction === 'player' || a.faction === 'wingman' ? 'player' : a.factionId;
       const facB = b.faction === 'pirate' ? 'pirate' : b.faction === 'player' || b.faction === 'wingman' ? 'player' : b.factionId;
       const aggroPlayer =
-        facA !== 'player' && facB !== 'player'
+        facA === 'player' || facB === 'player'
           ? this.fleetDirector.isShipAggroPlayer(a.shipId) || this.fleetDirector.isShipAggroPlayer(b.shipId)
           : false;
       return isHostilePair(facA, facB, diplomacy, {
@@ -667,9 +680,9 @@ export class SpaceScene extends Phaser.Scene {
         this.fleetDirector.handleShipDamaged(target, attackerFaction, this.playerState);
         if (attackerFaction === 'player') this.wingmanBrain.recordPlayerHit(target, isHostileToPlayer);
       },
-      onConvoyShipDestroyed: (ship: ShipEntity) => {
+      onConvoyShipDestroyed: (ship: ShipEntity, attackerFaction?: import('../../core/types').CombatFaction, attackerFactionId?: string) => {
         if (this.poiDirector.handleShipDestroyed(ship, this.playerState, this.salvageManager, simTimeSec)) return;
-        this.fleetDirector.handleConvoyShipDestroyed(ship, this.salvageManager, this.playerState);
+        this.fleetDirector.handleConvoyShipDestroyed(ship, this.salvageManager, this.playerState, attackerFaction, attackerFactionId);
       },
       onWingmanDestroyed: (ship: ShipEntity) => this.wingmanBrain.handleWingmanDestroyed(ship, this.playerState),
       onPlayerDestroyed: () => {
@@ -680,24 +693,45 @@ export class SpaceScene extends Phaser.Scene {
       },
     };
 
+    const isFactionHostile = (facA: string, facB: string): boolean =>
+      isHostilePair(facA, facB, diplomacy, {
+        playerReputation: this.playerState.reputation,
+        playerDiplomacy: this.playerState.playerDiplomacy,
+      });
     this.wingmanBrain.update(dtSec, time, this.playerShip, this.playerState, aimWorld.x, aimWorld.y, allHostiles, updatedConvoyShips, this.combatManager, isHostileToPlayer, this.lockedTarget);
     this.droneManager.update(dtSec, time, [this.playerShip, ...allHostiles, ...updatedConvoyShips, ...wingmen], this.combatManager, isPairHostile);
-    this.combatManager.update(dtSec, delta, this.playerShip, allHostiles, combatCallbacks, updatedConvoyShips, wingmen, time, isPairHostile, canPlayerHarm);
+    this.combatManager.update(dtSec, delta, this.playerShip, allHostiles, combatCallbacks, updatedConvoyShips, wingmen, time, isPairHostile, canPlayerHarm, isFactionHostile);
     this.stationDefense.update(
       delta, time, defenseStations, [this.playerShip, ...allHostiles, ...updatedConvoyShips, ...wingmen],
       this.combatManager, combatCallbacks, diplomacy, this.playerState.reputation, (id) => this.fleetDirector.isShipAggroPlayer(id), this.playerState.playerDiplomacy,
     );
     this.eventSession.update(dtSec, allHostiles);
-    const besiegedStations = this.stationDefense.resolvePlayerSiege(time, stationStates, this.combatManager, this.playerState);
+    const npcSiegeHits = this.stationDefense.resolveFactionStationSiege(stationStates, this.combatManager, diplomacy);
+    this.fleetDirector.applyNpcSiegeHits(npcSiegeHits, applyStations);
+    const besiegedStations = this.stationDefense.resolvePlayerSiege(time, this.stationVisuals.map((v) => v.state), this.combatManager, this.playerState);
     if (besiegedStations) {
       applyStations(besiegedStations);
       this.fleetDirector.replaceStations(besiegedStations);
     }
 
+    const ownConvoy = this.playerBaseDirector.getOwnConvoyShip();
     const camCenterX = cam.scrollX + cam.width * 0.5;
     const camCenterY = cam.scrollY + cam.height * 0.5;
-    for (const s of [this.playerShip, ...allHostiles, ...updatedConvoyShips, ...wingmen]) {
-      if (!s.isDestroyed()) s.update25DParallax(camCenterX, camCenterY, this.quality25D);
+    const allVisualShips = ownConvoy
+      ? [this.playerShip, ...allHostiles, ...updatedConvoyShips, ownConvoy, ...wingmen]
+      : [this.playerShip, ...allHostiles, ...updatedConvoyShips, ...wingmen];
+    for (const s of allVisualShips) {
+      if (s.isDestroyed()) continue;
+      s.update25DParallax(camCenterX, camCenterY, this.quality25D);
+      const isPirate = s.faction === 'pirate';
+      const standing = isPirate
+        ? 'war'
+        : this.fleetDirector.isShipAggroPlayer(s.shipId)
+          ? 'hostile'
+          : s.factionId === 'black_market'
+            ? 'neutral'
+            : resolvePlayerFactionStanding(s.factionId, this.playerState.reputation, this.playerState.playerDiplomacy);
+      s.syncStandingVisual(standing, cam.zoom, isPirate);
     }
 
     const captureCand = !this.playerShip.isDestroyed()

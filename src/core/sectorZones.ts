@@ -1,10 +1,21 @@
-import type { AirspaceStatus, RiskRing, StationState } from './types';
+import type { AirspaceStatus, RiskRing, StationRole, StationState } from './types';
 
 export const STATION_SAFE_ZONE_RADIUS = 900;
+export const DEFAULT_STATION_TURRET_RANGE = 450;
+export const STATION_TURRET_RANGE_BY_ROLE: Readonly<Record<StationRole, number>> = {
+  capital: 480,
+  outpost: 450,
+  industry: 380,
+};
 export const PIRATE_MIN_STATION_SPAWN_DIST = 1200;
 export const INNER_RING_RADIUS = 1900;
 export const MID_RING_RADIUS = 3400;
 export const OUTER_RING_GUIDE_RADIUS = 4600;
+
+export function getStationTurretRange(station?: Pick<StationState, 'stationType'>): number {
+  const role = station?.stationType;
+  return role ? (STATION_TURRET_RANGE_BY_ROLE[role] ?? DEFAULT_STATION_TURRET_RANGE) : DEFAULT_STATION_TURRET_RANGE;
+}
 
 export interface ZonePirateSpawnConfig {
   allowSpawn: boolean;

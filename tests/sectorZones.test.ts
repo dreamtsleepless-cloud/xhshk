@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createInitialStations, getCommodityPrice, getFactions, migrateStationList } from '../src/core/economy';
 import {
+  DEFAULT_STATION_TURRET_RANGE,
   INNER_RING_RADIUS,
   MID_RING_RADIUS,
   PIRATE_MIN_STATION_SPAWN_DIST,
@@ -9,6 +10,7 @@ import {
   findSafePirateSpawnPoint,
   getAirspaceStatus,
   getRiskRing,
+  getStationTurretRange,
   getZonePirateSpawnConfig,
   isWithinAnyStationRadius,
 } from '../src/core/sectorZones';
@@ -169,5 +171,20 @@ describe('sectorZones and 9-station universe', () => {
     );
     expect(deflected.deflected).toBe(true);
     expect(isWithinAnyStationRadius(deflected.x, deflected.y, stations, STATION_SAFE_ZONE_RADIUS)).toBe(false);
+  });
+
+  it('keeps station turret ranges strictly smaller than safe zone radius and scaled by station role', () => {
+    const capRange = getStationTurretRange({ stationType: 'capital' });
+    const outpostRange = getStationTurretRange({ stationType: 'outpost' });
+    const industryRange = getStationTurretRange({ stationType: 'industry' });
+    const fallbackRange = getStationTurretRange();
+
+    expect(capRange).toBeLessThan(STATION_SAFE_ZONE_RADIUS);
+    expect(outpostRange).toBeLessThan(STATION_SAFE_ZONE_RADIUS);
+    expect(industryRange).toBeLessThan(STATION_SAFE_ZONE_RADIUS);
+    expect(capRange).toBeGreaterThanOrEqual(outpostRange);
+    expect(outpostRange).toBeGreaterThan(industryRange);
+    expect(fallbackRange).toBe(DEFAULT_STATION_TURRET_RANGE);
+    expect(fallbackRange).toBeLessThan(STATION_SAFE_ZONE_RADIUS);
   });
 });

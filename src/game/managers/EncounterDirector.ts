@@ -94,7 +94,7 @@ export class EncounterDirector {
       if (!this.bossCells) this.bossCells = createShipFromBlueprint(BOSS_ZONE.bossBlueprintId);
       if (this.bossCells.length > 0) {
         this.bossEntity = new ShipEntity(this.scene, BOSS_ZONE.x, BOSS_ZONE.y, this.bossCells, {
-          faction: 'pirate', label: `★ ${BOSS_ZONE.bossName}`, labelColor: '#fb7185',
+          faction: 'pirate', label: `[BOSS] ${BOSS_ZONE.bossName}`, labelColor: '#fb7185',
         });
         eventBus.emit('ui:toast', { message: `警告！已进入【${BOSS_ZONE.name}】，探测到巨型母舰！`, level: 'danger' });
       }

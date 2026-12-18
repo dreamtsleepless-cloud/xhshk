@@ -238,7 +238,7 @@ export function tickWorld(world: WorldState, dtSec: number): WorldState {
         fleet.vy = (dy / dist) * fleet.speed;
       }
     }
-    if (target && Math.hypot(target.x - fleet.x, target.y - fleet.y) <= ARRIVAL_DISTANCE) {
+    if (target && (fleet.role === 'convoy' || (fleet.role === 'invasion' && !fleet.hydrated)) && Math.hypot(target.x - fleet.x, target.y - fleet.y) <= ARRIVAL_DISTANCE) {
       if (fleet.role === 'convoy') {
         for (const [id, qty] of Object.entries(fleet.cargo)) {
           if (Number.isFinite(qty) && qty > 0) target.inventory[id] = Math.max(0, (target.inventory[id] ?? 0) + Math.floor(qty));
@@ -315,4 +315,117 @@ export function tickWorld(world: WorldState, dtSec: number): WorldState {
   }
 
   return { stations: nextStations, sim: { simTimeSec: world.sim.simTimeSec + dtSec, nextFleetSeq, dispatchCooldownSec, invasionCooldownSec, fleets: nextFleets, diplomacy: syncStandingMap(matrix), diplomacyMatrix: matrix }, events };
+}
+
+export interface SectorUnrestMetrics {
+  warPairs: number;
+  starvedStations: number;
+  pirateSpawnMultiplier: number;
+  bonusMaxPirates: number;
+}
+
+export function applyFactionSiegeHit(
+  world: WorldState,
+  stationId: string,
+  attackerFactionId: string,
+  damage: number,
+): { world: WorldState; captured: boolean; events: WorldSimEvent[] } {
+  const matrix = normalizeDiplomacyMatrix(world.sim.diplomacyMatrix, world.sim.diplomacy);
+  const standings = syncStandingMap(matrix);
+  const nextStations = world.stations.map(cloneStation);
+  const target = nextStations.find((s) => s.id === stationId);
+  if (!target || damage <= 0 || target.factionId === attackerFactionId || !areFactionsAtWar(standings, attackerFactionId, target.factionId)) {
+    return { world: { stations: nextStations, sim: { ...world.sim, diplomacy: standings, diplomacyMatrix: matrix, fleets: world.sim.fleets.map(cloneFleet) }, events: [] }, captured: false, events: [] };
+  }
+
+  const events: WorldSimEvent[] = [];
+  const oldFactionId = target.factionId;
+  const maxGar = target.maxGarrison ?? 100;
+  const prevGar = target.garrisonStrength ?? maxGar;
+  const remainingGar = Math.max(0, prevGar - damage);
+  target.garrisonStrength = Math.round(remainingGar * 100) / 100;
+  addWarExhaustion(matrix, attackerFactionId, oldFactionId, Math.max(0.5, damage * 0.2));
+
+  let captured = false;
+  if (remainingGar <= 0) {
+    captured = true;
+    target.factionId = attackerFactionId;
+    target.garrisonStrength = Math.round(maxGar * 0.35);
+    for (const key of ['medkit', 'fuel_cell', 'scrap_metal', 'pulse_chip']) {
+      if ((target.inventory[key] ?? 0) > 0) target.inventory[key] = Math.max(1, Math.floor(target.inventory[key] * 0.35));
+    }
+    target.supplyRatio = computeSupplyRatio(target.inventory, target.targetInventory, target.consumes ?? {});
+    addWarExhaustion(matrix, attackerFactionId, oldFactionId, 28);
+    events.push({
+      type: 'station_captured',
+      stationId: target.id,
+      stationName: target.name,
+      oldFactionId,
+      newFactionId: attackerFactionId,
+      headline: `战报！【${target.name}】驻防在炮火中崩溃，已被${getFactionName(attackerFactionId)}攻占！`,
+    });
+  }
+
+  return {
+    world: { stations: nextStations, sim: { ...world.sim, fleets: world.sim.fleets.map(cloneFleet), diplomacy: syncStandingMap(matrix), diplomacyMatrix: matrix }, events },
+    captured,
+    events,
+  };
+}
+
+export function recordNpcFleetLoss(
+  world: WorldState,
+  victimFactionId: string,
+  attackerFactionId?: string,
+): { world: WorldState; events: WorldSimEvent[] } {
+  const matrix = normalizeDiplomacyMatrix(world.sim.diplomacyMatrix, world.sim.diplomacy);
+  const events: WorldSimEvent[] = [];
+  if (attackerFactionId && attackerFactionId !== victimFactionId && matrix[victimFactionId]?.[attackerFactionId]) {
+    const prev = matrix[victimFactionId][attackerFactionId];
+    setSymmetricRelation(matrix, victimFactionId, attackerFactionId, prev.relation - 6);
+    if (prev.status === 'war') {
+      addWarExhaustion(matrix, victimFactionId, attackerFactionId, 8);
+    } else if (matrix[victimFactionId][attackerFactionId].status === 'war') {
+      events.push({
+        type: 'war_declared',
+        factionA: victimFactionId,
+        factionB: attackerFactionId,
+        headline: `舰队覆灭触发全面冲突！${getFactionName(victimFactionId)}与${getFactionName(attackerFactionId)}正式宣战！`,
+      });
+    }
+  }
+  return {
+    world: {
+      stations: world.stations.map(cloneStation),
+      sim: { ...world.sim, fleets: world.sim.fleets.map(cloneFleet), diplomacy: syncStandingMap(matrix), diplomacyMatrix: matrix },
+      events,
+    },
+    events,
+  };
+}
+
+export function computeSectorUnrest(
+  stations: readonly StationState[],
+  diplomacy: Readonly<Record<string, Readonly<Record<string, DiplomacyStanding>>>>,
+): SectorUnrestMetrics {
+  const factionIds = Object.keys(diplomacy);
+  let warPairs = 0;
+  for (let i = 0; i < factionIds.length; i++) {
+    for (let j = i + 1; j < factionIds.length; j++) {
+      if (areFactionsAtWar(diplomacy, factionIds[i], factionIds[j])) warPairs += 1;
+    }
+  }
+  let starvedStations = 0;
+  for (const st of stations) {
+    const maxGar = st.maxGarrison ?? 100;
+    if ((st.supplyRatio ?? 1) < 0.55 || (st.garrisonStrength ?? maxGar) < maxGar * 0.5) {
+      starvedStations += 1;
+    }
+  }
+  return {
+    warPairs,
+    starvedStations,
+    pirateSpawnMultiplier: Math.min(2, Math.round((1 + warPairs * 0.22 + starvedStations * 0.1) * 100) / 100),
+    bonusMaxPirates: Math.min(3, warPairs + Math.floor(starvedStations / 2)),
+  };
 }

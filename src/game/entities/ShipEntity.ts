@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { getDiplomacyBadge } from '../../core/diplomacy';
 import { eventBus } from '../../core/eventBus';
 import {
   applyDamageToCell,
@@ -7,11 +8,12 @@ import {
   getModuleDef,
   getPowerEfficiency,
 } from '../../core/shipGrid';
-import { TILE_SIZE, type CombatFaction, type DamageCellResult, type PlacedModule, type ShipStats } from '../../core/types';
+import { TILE_SIZE, type CombatFaction, type DamageCellResult, type DiplomacyStanding, type PlacedModule, type ShipStats } from '../../core/types';
 import { ASSET_KEYS } from '../ProceduralAssets';
 import { SHADOW_DIR_X, SHADOW_DIR_Y, type Quality25D, computeParallaxOffset } from '../visuals/Depth25D';
 import { FACTION_PALETTES, resolveFactionPalette, type FactionPaletteId } from '../visuals/MetallicPalette';
 import { computeCornerMask, getOrBakeModuleTexture } from '../visuals/ModuleTextureBaker';
+import { ShipVfxHelper } from '../visuals/ShipVfxHelper';
 import { ShipSystemsController, drawUnifiedChassis } from './ShipSystemsController';
 
 function getOrBakeChassisSilhouette(
@@ -65,6 +67,7 @@ export interface ShipControlInput {
   aimWorldX: number;
   aimWorldY: number;
   usePointerAim: boolean;
+  cruiseThrottle?: number;
   touchThrustX?: number;
   touchThrustY?: number;
   touchThrottle?: number;
@@ -105,7 +108,11 @@ export class ShipEntity extends Phaser.GameObjects.Container {
   private readonly sparkEmitter: Phaser.GameObjects.Particles.ParticleEmitter;
   private readonly bodyRef: Phaser.Physics.Arcade.Body;
   private readonly systems: ShipSystemsController;
+  private readonly vfxHelper: ShipVfxHelper;
   private readonly labelText?: Phaser.GameObjects.Text;
+  private readonly baseLabel?: string;
+  private lastStandingKey = '';
+  private currentLabelInvScale = 1;
   private exhaustAccumulator = 0;
   private damageSparkAcc = 0;
   private pulseClock = Math.random() * Math.PI * 2;
@@ -156,6 +163,8 @@ export class ShipEntity extends Phaser.GameObjects.Container {
     this.sparkEmitter.setDepth(22);
 
     this.systems = new ShipSystemsController(scene, this.stats);
+    this.vfxHelper = new ShipVfxHelper(scene);
+    this.baseLabel = options.label;
 
     if (options.label) {
       this.labelText = scene.add
@@ -292,6 +301,7 @@ export class ShipEntity extends Phaser.GameObjects.Container {
     if (this.faction === 'player') {
       eventBus.emit('ship:updated', { shipCells: this.getCells(), stats: this.getStats() });
     }
+    this.vfxHelper.resetTrails(this.thrusterOffsets.length);
   }
 
   update25DParallax(camCenterX: number, camCenterY: number, quality: Quality25D): void {
@@ -379,6 +389,7 @@ export class ShipEntity extends Phaser.GameObjects.Container {
       this.bodyRef.enable = false;
       this.setVisible(false);
       this.labelText?.setVisible(false);
+      this.vfxHelper.clear();
     } else {
       this.setCells(result.remainingCells);
       this.triggerHitFlash();
@@ -432,6 +443,7 @@ export class ShipEntity extends Phaser.GameObjects.Container {
     const forwardY = -Math.cos(this.rotation);
     const accel = (this.stats.totalThrust / Math.max(1, this.stats.totalMass)) * efficiency * BASE_ACCEL_SCALE;
     const touchThrottle = input.touchThrottle ?? 0;
+    const cruiseThrottle = input.cruiseThrottle ?? 0;
     let thrustLevel = 0;
 
     if (touchThrottle > 0 && accel > 0) {
@@ -441,7 +453,7 @@ export class ShipEntity extends Phaser.GameObjects.Container {
         this.bodyRef.velocity.y += (input.touchThrustY ?? 0) * accel * touchThrottle * dtSec;
       } else {
         this.bodyRef.velocity.x += forwardX * accel * touchThrottle * dtSec;
-        this.bodyRef.velocity.y += forwardY * accel * touchThrottle * dtSec;
+        this.bodyRef.velocity.y += forwardY * accel * dtSec * touchThrottle;
       }
       this.emitThrusterParticles(dtSec, forwardX, forwardY);
     } else if (input.thrustForward && accel > 0) {
@@ -449,20 +461,32 @@ export class ShipEntity extends Phaser.GameObjects.Container {
       this.bodyRef.velocity.x += forwardX * accel * dtSec;
       this.bodyRef.velocity.y += forwardY * accel * dtSec;
       this.emitThrusterParticles(dtSec, forwardX, forwardY);
+    } else if (!input.thrustReverse && cruiseThrottle > 0 && accel > 0) {
+      thrustLevel = Phaser.Math.Clamp(cruiseThrottle, 0.2, 1);
+      this.bodyRef.velocity.x += forwardX * accel * thrustLevel * dtSec;
+      this.bodyRef.velocity.y += forwardY * accel * thrustLevel * dtSec;
+      this.emitThrusterParticles(dtSec, forwardX, forwardY);
     } else if (input.thrustReverse && accel > 0) {
       this.bodyRef.velocity.x -= forwardX * accel * 0.52 * dtSec;
       this.bodyRef.velocity.y -= forwardY * accel * 0.52 * dtSec;
       this.exhaustAccumulator = 0;
-    } else {
-      this.exhaustAccumulator = 0;
+    }
+
+    const curSpeed = this.bodyRef.velocity.length();
+    const visualThrust = Math.max(
+      thrustLevel,
+      !input.thrustReverse && !input.brake && curSpeed > 35 ? Phaser.Math.Clamp((curSpeed - 35) / 160, 0, 0.45) : 0,
+    );
+    if (thrustLevel === 0 && visualThrust > 0.15) {
+      this.emitThrusterParticles(dtSec * 0.55, forwardX, forwardY);
     }
 
     for (let i = 0; i < this.thrusterPlumes.length; i++) {
       const plume = this.thrusterPlumes[i];
       const flicker = 0.9 + 0.14 * Math.sin(this.pulseClock * 34 + i * 1.7);
-      const targetSy = (thrustLevel > 0 ? 0.55 + thrustLevel * 0.42 : 0.18) * flicker;
-      const targetSx = thrustLevel > 0 ? 0.56 : 0.36;
-      const targetAlpha = thrustLevel > 0 ? 0.88 : 0.22;
+      const targetSy = (visualThrust > 0 ? 0.42 + visualThrust * 0.56 : 0.16) * flicker;
+      const targetSx = visualThrust > 0 ? 0.44 + visualThrust * 0.14 : 0.34;
+      const targetAlpha = visualThrust > 0 ? 0.38 + visualThrust * 0.52 : 0.18;
       plume.setScale(targetSx, targetSy).setAlpha(targetAlpha);
     }
 
@@ -485,7 +509,19 @@ export class ShipEntity extends Phaser.GameObjects.Container {
       this.bodyRef.velocity.setLength(MAX_SPEED);
     }
 
-    this.labelText?.setPosition(this.x, this.y - this.boundingRadius - 10);
+    const palette = FACTION_PALETTES[this.paletteId];
+    this.vfxHelper.updateTrails(
+      dtSec,
+      this.x,
+      this.y,
+      this.rotation,
+      this.thrusterOffsets,
+      this.bodyRef.velocity.length(),
+      visualThrust,
+      palette.exhaustHex,
+    );
+
+    this.labelText?.setPosition(this.x, this.y - this.boundingRadius - 10 * this.currentLabelInvScale);
     this.systems.update(dtSec, this, shieldRechargeScale);
   }
 
@@ -528,14 +564,37 @@ export class ShipEntity extends Phaser.GameObjects.Container {
   getShield(): { current: number; max: number } { return this.systems.getShield(); }
   isDestroyed(): boolean { return this.destroyedFlag; }
   getSpeed(): number { return this.bodyRef.velocity.length(); }
+  setVelocity(vx: number, vy: number): void {
+    if (!this.destroyedFlag) this.bodyRef.velocity.set(vx, vy);
+  }
   stopVelocity(): void { this.bodyRef.velocity.set(0, 0); }
   applyImpulse(dvx: number, dvy: number): void {
     if (!this.destroyedFlag) { this.bodyRef.velocity.x += dvx; this.bodyRef.velocity.y += dvy; }
   }
 
+  syncStandingVisual(standing: DiplomacyStanding, cameraZoom: number, isPirate = false): void {
+    if (this.destroyedFlag) return;
+    const badge = getDiplomacyBadge(standing, isPirate);
+    const invScale = Phaser.Math.Clamp(1 / Math.max(0.45, cameraZoom), 1, 1.85);
+    this.currentLabelInvScale = invScale;
+
+    if (this.labelText && this.baseLabel) {
+      const nextKey = `${badge.symbol}:${badge.color}`;
+      if (this.lastStandingKey !== nextKey) {
+        this.lastStandingKey = nextKey;
+        this.labelText.setText(`${badge.symbol} ${this.baseLabel}`);
+        this.labelText.setColor(badge.color);
+      }
+      this.labelText.setScale(invScale);
+      this.labelText.setPosition(this.x, this.y - this.boundingRadius - 10 * invScale);
+    }
+    this.vfxHelper.updateTacticalMarker(this.x, this.y, this.boundingRadius, badge, cameraZoom, this.faction === 'player');
+  }
+
   override destroy(fromScene?: boolean): void {
     this.hitFlashTimer?.remove(false);
     this.systems.destroy();
+    this.vfxHelper.destroy();
     this.exhaustEmitter.destroy();
     this.sparkEmitter.destroy();
     this.labelText?.destroy();

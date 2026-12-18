@@ -1,4 +1,4 @@
-import { resolvePlayerFactionStanding } from '../core/diplomacy';
+import { getDiplomacyBadge, resolvePlayerFactionStanding } from '../core/diplomacy';
 import { getFactions } from '../core/economy';
 import { eventBus } from '../core/eventBus';
 import { PLAYER_BASE_COLOR, PLAYER_BASE_FACTION_ID } from '../core/playerBase';
@@ -48,10 +48,13 @@ export class StarMapModal {
           <div class="starmap-legend">
             <span>◆ 商队航线</span>
             <span style="color:#f87171">▲ 远征军 / 交战</span>
+            <span style="color:#34d399">★同盟</span>
+            <span style="color:#cbd5e1">◈中立</span>
+            <span style="color:#fb923c">☠敌对</span>
+            <span style="color:#f87171">⚔交战</span>
             <span style="color:#c084fc">？ 未知信号</span>
-            <span style="color:#14b8a6">★ 私人母港</span>
             <span style="color:#fb7185">☠ 失落星冢</span>
-            <span style="color:#38bdf8">● 玩家舰船</span>
+            <span style="color:#38bdf8">● 玩家</span>
           </div>
           <div class="starmap-header-actions">
             <button type="button" class="starmap-zoom-btn" data-action="openAmbitions">星域霸业</button>
@@ -332,10 +335,12 @@ export class StarMapModal {
       ctx.fillStyle = supPct < 0.45 ? '#ef4444' : '#22c55e';
       ctx.fillRect(p.x - 16, p.y + 17.5, 32 * supPct, 2.5);
 
-      ctx.fillStyle = '#f8fafc';
+      const standing = resolvePlayerFactionStanding(st.factionId, snap.playerReputation, snap.playerDiplomacy);
+      const badge = getDiplomacyBadge(standing);
+      ctx.fillStyle = isPlayerFac ? PLAYER_BASE_COLOR : '#f8fafc';
       ctx.font = '11px system-ui, sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText(`${st.name} [${facLabel}]`, p.x, p.y - 16);
+      ctx.fillText(`${badge.symbol} ${st.name} [${facLabel}]`, p.x, p.y - 16);
     }
 
     // 太空未知兴趣点（POI）

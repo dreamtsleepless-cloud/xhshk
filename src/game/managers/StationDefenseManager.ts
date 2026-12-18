@@ -3,13 +3,14 @@ import { applyPlayerStationSiegeDamage } from '../../core/ambitions';
 import { checkPlayerIff, isHostilePair } from '../../core/diplomacy';
 import { eventBus } from '../../core/eventBus';
 import { PLAYER_BASE_FACTION_ID } from '../../core/playerBase';
-import { STATION_SAFE_ZONE_RADIUS } from '../../core/sectorZones';
+import { getStationTurretRange } from '../../core/sectorZones';
 import type { DiplomacyStanding, PlayerFactionDiplomacy, PlayerState, StationState } from '../../core/types';
+import { areFactionsAtWar } from '../../core/worldSim';
 import type { ShipEntity } from '../entities/ShipEntity';
 import type { CombatCallbacks, CombatManager } from './CombatManager';
 
-const TURRET_FIRE_COOLDOWN_MS = 280;
-const TURRET_BEAM_DAMAGE = 36;
+const TURRET_FIRE_COOLDOWN_MS = 360;
+const TURRET_BEAM_DAMAGE = 28;
 const BEAM_LIFETIME_MS = 140;
 
 interface ActiveBeam {
@@ -48,7 +49,7 @@ export class StationDefenseManager {
       if (nowMs < nextReady) continue;
 
       let targetShip: ShipEntity | null = null;
-      let bestDist = STATION_SAFE_ZONE_RADIUS;
+      let bestDist = getStationTurretRange(station);
 
       for (const ship of ships) {
         if (ship.isDestroyed()) continue;
@@ -73,7 +74,7 @@ export class StationDefenseManager {
 
       this.stationCooldowns.set(station.id, nowMs + TURRET_FIRE_COOLDOWN_MS);
       this.activeBeams.push({ x1: station.x, y1: station.y, x2: targetShip.x, y2: targetShip.y, ttlMs: BEAM_LIFETIME_MS });
-      combat.applyTurretBeamHit(targetShip, TURRET_BEAM_DAMAGE, callbacks);
+      combat.applyTurretBeamHit(targetShip, TURRET_BEAM_DAMAGE, callbacks, station.factionId);
 
       if (!targetShip.isDestroyed()) {
         const dx = targetShip.x - station.x;
@@ -141,6 +142,32 @@ export class StationDefenseManager {
       }
     }
     return nextStations;
+  }
+
+  resolveFactionStationSiege(
+    stations: readonly StationState[],
+    combat: CombatManager,
+    diplomacy: Readonly<Record<string, Readonly<Record<string, DiplomacyStanding>>>>,
+  ): Array<{ stationId: string; attackerFactionId: string; damage: number }> {
+    const projs = combat.getActiveProjectiles();
+    if (projs.length === 0) return [];
+    const hits: Array<{ stationId: string; attackerFactionId: string; damage: number }> = [];
+    for (const proj of projs) {
+      if (!proj.active || proj.owner !== 'convoy') continue;
+      for (const st of stations) {
+        if ((st.garrisonStrength ?? 100) <= 0) continue;
+        if (!areFactionsAtWar(diplomacy, proj.ownerFactionId, st.factionId)) continue;
+        if (Math.hypot(proj.x - st.x, proj.y - st.y) > 88) continue;
+        const key = `npc_siege:${st.id}`;
+        if (proj.hitCells.has(key)) continue;
+        proj.hitCells.add(key);
+        if (!proj.piercing) proj.deactivate();
+        combat.emitSiegeHitSpark(proj.x, proj.y);
+        hits.push({ stationId: st.id, attackerFactionId: proj.ownerFactionId, damage: proj.damage * 0.32 });
+        break;
+      }
+    }
+    return hits;
   }
 
   private renderBeams(deltaMs: number): void {

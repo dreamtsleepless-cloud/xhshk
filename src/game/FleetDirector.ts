@@ -1,12 +1,22 @@
 import Phaser from 'phaser';
-import { applyPlayerDiplomacyImpact, computePriceHotspots, normalizeDiplomacyMatrix, resolvePlayerFactionStanding } from '../core/diplomacy';
+import { applyPlayerDiplomacyImpact, computePriceHotspots, isHostilePair, normalizeDiplomacyMatrix, resolvePlayerFactionStanding } from '../core/diplomacy';
 import { getFactions } from '../core/economy';
 import { eventBus } from '../core/eventBus';
 import { BOSS_ZONE } from '../core/missions';
 import { recordPlayerWarLoss } from '../core/playerDiplomacy';
 import { createShipFromBlueprint } from '../core/shipGrid';
 import type { CombatFaction, DiplomacyStanding, FleetShipState, PlayerBaseState, PlayerState, PoiState, StationState, WorldFleet, WorldSimEvent, WorldSimState, WorldState } from '../core/types';
-import { createInitialWorldState, normalizeStationEconomy, removeFleetFromWorld, tickWorld } from '../core/worldSim';
+import {
+  type SectorUnrestMetrics,
+  applyFactionSiegeHit,
+  areFactionsAtWar,
+  computeSectorUnrest,
+  createInitialWorldState,
+  normalizeStationEconomy,
+  recordNpcFleetLoss,
+  removeFleetFromWorld,
+  tickWorld,
+} from '../core/worldSim';
 import { ShipEntity } from './entities/ShipEntity';
 import type { CombatManager } from './managers/CombatManager';
 import { renderConvoyChevrons, steerConvoyShip } from './managers/ConvoySteering';
@@ -145,6 +155,7 @@ export class FleetDirector {
         labelColor,
       });
       entity.rotation = Math.atan2(fleet.vy, fleet.vx) + Math.PI / 2;
+      entity.setVelocity(fleet.vx, fleet.vy);
       entries.push({ shipState, entity });
       this.shipToFleet.set(entity.shipId, { fleetId: fleet.id, shipId: shipState.id });
     }
@@ -210,6 +221,10 @@ export class FleetDirector {
     playerState: PlayerState,
   ): void {
     const stationMap = new Map(this.worldState.stations.map((s) => [s.id, s]));
+    const allFactionShips = this.getActiveConvoyShips();
+    const isFactionHostile = (facA: string, facB: string): boolean =>
+      isHostilePair(facA, facB, this.worldState.sim.diplomacy);
+
     for (const fleet of this.worldState.sim.fleets) {
       if (!fleet.hydrated) continue;
       const entries = this.hydratedFleets.get(fleet.id);
@@ -221,15 +236,45 @@ export class FleetDirector {
       const standing = resolvePlayerFactionStanding(fleet.factionId, playerState.reputation, playerState.playerDiplomacy);
       const hostileToPlayer = Boolean(fleet.aggroPlayer) || standing === 'war' || standing === 'hostile';
       const alliedToPlayer = standing === 'allied' && Boolean(playerState.playerDiplomacy?.[fleet.factionId]?.militaryAlliance);
+      const isTargetStationHostile = areFactionsAtWar(this.worldState.sim.diplomacy, fleet.factionId, targetStation.factionId);
       for (const entry of entries) {
         if (!entry.entity.isDestroyed()) {
           steerConvoyShip(
             entry.entity, entry.shipState, anchorX, anchorY, targetStation, fleet.speed,
             hostileToPlayer, dtSec, nowMs, playerShip, pirates, combat, alliedToPlayer,
+            fleet.role, allFactionShips, isFactionHostile, isTargetStationHostile,
           );
         }
       }
     }
+  }
+
+  applyNpcSiegeHits(
+    hits: ReadonlyArray<{ stationId: string; attackerFactionId: string; damage: number }>,
+    onStationsUpdated: (stations: readonly StationState[]) => void,
+  ): void {
+    if (hits.length === 0) return;
+    let changed = false;
+    for (const hit of hits) {
+      const res = applyFactionSiegeHit(this.worldState, hit.stationId, hit.attackerFactionId, hit.damage);
+      this.worldState = res.world;
+      changed = true;
+      if (res.events.length > 0) this.broadcastWorldEvents(res.events);
+      if (res.captured) {
+        const st = this.worldState.stations.find((s) => s.id === hit.stationId);
+        if (st) {
+          eventBus.emit('ui:toast', {
+            message: `战报：【${st.name}】在舰队围攻下易主！归入 ${this.factionNames.get(st.factionId) ?? st.factionId}`,
+            level: 'warning',
+          });
+        }
+      }
+    }
+    if (changed) onStationsUpdated(this.worldState.stations);
+  }
+
+  getSectorUnrest(): SectorUnrestMetrics {
+    return computeSectorUnrest(this.worldState.stations, this.worldState.sim.diplomacy);
   }
 
   private applyDiplomacyImpact(playerState: PlayerState, kind: 'attack_convoy' | 'destroy_convoy' | 'assist_defense', factionId: string): void {
@@ -252,7 +297,13 @@ export class FleetDirector {
     }
   }
 
-  handleConvoyShipDestroyed(ship: ShipEntity, salvage: SalvageManager, playerState: PlayerState): void {
+  handleConvoyShipDestroyed(
+    ship: ShipEntity,
+    salvage: SalvageManager,
+    playerState: PlayerState,
+    attackerFaction?: CombatFaction,
+    attackerFactionId?: string,
+  ): void {
     const ref = this.shipToFleet.get(ship.shipId);
     if (!ref) return;
     this.shipToFleet.delete(ship.shipId);
@@ -267,13 +318,26 @@ export class FleetDirector {
     if (!fleet) return;
     const destroyedMeta = fleet.ships.find((s) => s.id === ref.shipId);
     fleet.ships = fleet.ships.filter((s) => s.id !== ref.shipId);
-    recordPlayerWarLoss(playerState, fleet.factionId);
-    this.applyDiplomacyImpact(playerState, 'destroy_convoy', fleet.factionId);
+
+    const byPlayer = attackerFaction === 'player' || attackerFaction === 'wingman';
+    const factionName = this.factionNames.get(fleet.factionId) ?? fleet.factionId;
+    if (byPlayer) {
+      recordPlayerWarLoss(playerState, fleet.factionId);
+      this.applyDiplomacyImpact(playerState, 'destroy_convoy', fleet.factionId);
+    } else if (attackerFaction === 'convoy' && attackerFactionId) {
+      const res = recordNpcFleetLoss(this.worldState, fleet.factionId, attackerFactionId);
+      this.worldState = res.world;
+      this.broadcastWorldEvents(res.events);
+    }
+
     if ((destroyedMeta?.role === 'lead' || fleet.ships.length === 0) && Object.values(fleet.cargo).some((q) => q > 0)) {
       salvage.spawnCargoLoot(ship.x, ship.y, fleet.cargo, 60);
       fleet.cargo = {};
-      eventBus.emit('ui:toast', { message: '劫掠商队货船！货物与残骸已散落太空', level: 'success' });
-    } else if (destroyedMeta?.role === 'escort') {
+      eventBus.emit('ui:toast', {
+        message: byPlayer ? '劫掠商队货船！货物与残骸已散落太空' : `${factionName}商队遭劫毁，货物散落太空！`,
+        level: byPlayer ? 'success' : 'info',
+      });
+    } else if (destroyedMeta?.role === 'escort' && byPlayer) {
       eventBus.emit('ui:toast', { message: '击毁商队护航艇！', level: 'info' });
     }
     if (fleet.ships.length === 0) {

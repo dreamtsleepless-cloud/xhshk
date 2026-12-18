@@ -258,6 +258,34 @@ export interface IffTargetDescriptor {
   isBountyOrBoss?: boolean;
 }
 
+export interface DiplomacyBadgeInfo {
+  standing: DiplomacyStanding;
+  symbol: string;
+  label: string;
+  color: string;
+  hex: number;
+}
+
+export function getDiplomacyBadge(standing: DiplomacyStanding, isPirate = false): DiplomacyBadgeInfo {
+  if (isPirate) {
+    return { standing: 'war', symbol: '☠', label: '海盗', color: '#fb7185', hex: 0xf43f5e };
+  }
+  switch (standing) {
+    case 'war':
+      return { standing: 'war', symbol: '⚔', label: '交战', color: '#f87171', hex: 0xef4444 };
+    case 'hostile':
+      return { standing: 'hostile', symbol: '☠', label: '敌对', color: '#fb923c', hex: 0xf97316 };
+    case 'allied':
+      return { standing: 'allied', symbol: '★', label: '同盟', color: '#34d399', hex: 0x22c55e };
+    default:
+      return { standing: 'neutral', symbol: '◈', label: '中立', color: '#cbd5e1', hex: 0x94a3b8 };
+  }
+}
+
+export function formatStandingName(standing: DiplomacyStanding, baseName: string, isPirate = false): string {
+  return `${getDiplomacyBadge(standing, isPirate).symbol} ${baseName}`;
+}
+
 export interface IffCheckResult {
   canHarm: boolean;
   blockedByIff: boolean;

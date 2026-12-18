@@ -175,6 +175,8 @@ export class DroneManager {
             spec.range,
             owner.faction,
             tint,
+            owner.factionId,
+            owner.shipId,
           );
         }
       } else if (Math.hypot(drone.vx, drone.vy) > 12) {

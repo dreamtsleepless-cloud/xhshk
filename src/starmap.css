@@ -30,8 +30,10 @@
 
 .starmap-header {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
+  gap: 8px 12px;
   padding: 12px 18px;
   background: rgba(15, 23, 42, 0.96);
   border-bottom: 1px solid rgba(148, 163, 184, 0.2);
@@ -47,7 +49,8 @@
 
 .starmap-legend {
   display: flex;
-  gap: 12px;
+  flex-wrap: wrap;
+  gap: 6px 10px;
   font-size: 11px;
   color: #94a3b8;
 }
@@ -71,6 +74,7 @@
 }
 
 .starmap-canvas-wrap {
+  align-self: start;
   border-radius: 10px;
   border: 1px solid rgba(148, 163, 184, 0.22);
   background: #050814;
@@ -262,7 +266,10 @@
   }
 
   .starmap-legend {
-    display: none;
+    order: 3;
+    width: 100%;
+    font-size: 10px;
+    gap: 4px 8px;
   }
 
   .starmap-body {

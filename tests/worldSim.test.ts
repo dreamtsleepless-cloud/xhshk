@@ -1,8 +1,12 @@
 import { describe, expect, it } from 'vitest';
+import { setSymmetricRelation } from '../src/core/diplomacy';
 import { getCommodityPrice } from '../src/core/economy';
 import {
   MAX_CONVOYS,
+  applyFactionSiegeHit,
+  computeSectorUnrest,
   createInitialWorldState,
+  recordNpcFleetLoss,
   removeFleetFromWorld,
   tickWorld,
 } from '../src/core/worldSim';
@@ -94,5 +98,69 @@ describe('worldSim', () => {
       });
       expect(crossFactionConvoys).toHaveLength(0);
     }
+  });
+
+  it('applies visible faction siege damage and captures station when garrison falls to zero', () => {
+    let world = createInitialWorldState();
+    const targetStation = world.stations.find((s) => s.factionId === 'star_guild')!;
+    const attacker = 'red_star_mercs';
+
+    // 非交战状态下不生效
+    const noWar = applyFactionSiegeHit(world, targetStation.id, attacker, 50);
+    expect(noWar.captured).toBe(false);
+    expect(noWar.world.stations.find((s) => s.id === targetStation.id)!.garrisonStrength).toBe(targetStation.garrisonStrength);
+
+    // 设为交战状态后逐次炮击直到攻占
+    setSymmetricRelation(world.sim.diplomacyMatrix!, attacker, 'star_guild', -85, 'war', 0);
+    world.sim.diplomacy[attacker].star_guild = 'war';
+    world.sim.diplomacy.star_guild[attacker] = 'war';
+
+    const hit1 = applyFactionSiegeHit(world, targetStation.id, attacker, 30);
+    expect(hit1.captured).toBe(false);
+    const after1 = hit1.world.stations.find((s) => s.id === targetStation.id)!;
+    expect(after1.garrisonStrength!).toBeCloseTo((targetStation.garrisonStrength ?? 100) - 30, 1);
+
+    const hit2 = applyFactionSiegeHit(hit1.world, targetStation.id, attacker, 500);
+    expect(hit2.captured).toBe(true);
+    expect(hit2.events.some((e) => e.type === 'station_captured')).toBe(true);
+    const captured = hit2.world.stations.find((s) => s.id === targetStation.id)!;
+    expect(captured.factionId).toBe(attacker);
+    expect(captured.garrisonStrength).toBe(Math.round((captured.maxGarrison ?? 100) * 0.35));
+  });
+
+  it('computes higher sector unrest and pirate spawn pressure during wars and supply shortages', () => {
+    const world = createInitialWorldState();
+    const healthyStations = world.stations.map((s) => ({
+      ...s,
+      supplyRatio: 0.9,
+      garrisonStrength: s.maxGarrison ?? 100,
+    }));
+    const calm = computeSectorUnrest(healthyStations, world.sim.diplomacy);
+    expect(calm.warPairs).toBe(0);
+    expect(calm.starvedStations).toBe(0);
+    expect(calm.pirateSpawnMultiplier).toBe(1);
+    expect(calm.bonusMaxPirates).toBe(0);
+
+    world.sim.diplomacy.star_guild.red_star_mercs = 'war';
+    world.sim.diplomacy.red_star_mercs.star_guild = 'war';
+    const stressedStations = healthyStations.map((s, idx) => (idx < 2 ? { ...s, supplyRatio: 0.3 } : s));
+    const chaotic = computeSectorUnrest(stressedStations, world.sim.diplomacy);
+    expect(chaotic.warPairs).toBe(1);
+    expect(chaotic.starvedStations).toBe(2);
+    expect(chaotic.pirateSpawnMultiplier).toBeGreaterThan(calm.pirateSpawnMultiplier);
+    expect(chaotic.bonusMaxPirates).toBeGreaterThan(0);
+  });
+
+  it('records NPC fleet losses to degrade relations and escalate to war', () => {
+    let world = createInitialWorldState();
+    const beforeRel = world.sim.diplomacyMatrix!.free_miners.red_star_mercs.relation;
+    const res1 = recordNpcFleetLoss(world, 'free_miners', 'red_star_mercs');
+    expect(res1.world.sim.diplomacyMatrix!.free_miners.red_star_mercs.relation).toBe(beforeRel - 6);
+
+    world = res1.world;
+    setSymmetricRelation(world.sim.diplomacyMatrix!, 'free_miners', 'red_star_mercs', -58, 'hostile', 0);
+    const res2 = recordNpcFleetLoss(world, 'free_miners', 'red_star_mercs');
+    expect(res2.world.sim.diplomacy.free_miners.red_star_mercs).toBe('war');
+    expect(res2.events.some((e) => e.type === 'war_declared')).toBe(true);
   });
 });

@@ -1,8 +1,9 @@
 import Phaser from 'phaser';
+import { getDiplomacyBadge } from '../../core/diplomacy';
 import { createInitialStations, getFactions } from '../../core/economy';
 import { PLAYER_BASE_COLOR, PLAYER_BASE_FACTION_ID } from '../../core/playerBase';
-import { STATION_SAFE_ZONE_RADIUS } from '../../core/sectorZones';
-import type { StationBeacon, StationRole, StationState } from '../../core/types';
+import { STATION_SAFE_ZONE_RADIUS, getStationTurretRange } from '../../core/sectorZones';
+import type { DiplomacyStanding, StationBeacon, StationRole, StationState } from '../../core/types';
 import { ASSET_KEYS } from '../ProceduralAssets';
 import { SHADOW_DIR_X, SHADOW_DIR_Y, type Quality25D, computeParallaxOffset } from '../visuals/Depth25D';
 import { resolveFactionPalette } from '../visuals/MetallicPalette';
@@ -27,6 +28,8 @@ export interface StationVisual {
   trussImage: Phaser.GameObjects.Image;
   spireImage: Phaser.GameObjects.Image;
   navBeacons: Array<{ sprite: Phaser.GameObjects.Image; phaseOffset: number }>;
+  turretRingGraphics: Phaser.GameObjects.Graphics;
+  lastStandingKey: string;
   label: Phaser.GameObjects.Text;
 }
 
@@ -38,7 +41,7 @@ const ROLE_TAG: Record<StationRole, string> = {
 
 function drawSafeZoneCircle(scene: Phaser.Scene, x: number, y: number): void {
   const g = scene.add.graphics().setDepth(4);
-  g.lineStyle(1, 0x38bdf8, 0.11);
+  g.lineStyle(1, 0x38bdf8, 0.08);
   const segs = 64;
   for (let i = 0; i < segs; i += 2) {
     const a1 = (i / segs) * Math.PI * 2;
@@ -47,6 +50,16 @@ function drawSafeZoneCircle(scene: Phaser.Scene, x: number, y: number): void {
     g.arc(x, y, STATION_SAFE_ZONE_RADIUS, a1, a2, false);
     g.strokePath();
   }
+}
+
+function redrawTurretRing(graphics: Phaser.GameObjects.Graphics, st: StationState, standing: DiplomacyStanding): void {
+  graphics.clear();
+  if ((st.garrisonStrength ?? 100) <= 0) return;
+  const range = getStationTurretRange(st);
+  const color = standing === 'war' || standing === 'hostile' ? 0xef4444 : standing === 'allied' ? 0x22c55e : 0x38bdf8;
+  const alpha = standing === 'war' || standing === 'hostile' ? 0.48 : standing === 'allied' ? 0.32 : 0.3;
+  graphics.lineStyle(1.8, color, alpha);
+  graphics.strokeCircle(st.x, st.y, range);
 }
 
 export function createStationVisuals(
@@ -79,6 +92,10 @@ export function createStationVisuals(
     const paletteId = resolveFactionPalette('convoy', st.factionId);
 
     drawSafeZoneCircle(scene, st.x, st.y);
+    const turretRingGraphics = scene.add.graphics().setDepth(4);
+    const initialStanding: DiplomacyStanding = isPlayerFac ? 'allied' : 'neutral';
+    const initialBadge = getDiplomacyBadge(initialStanding);
+    redrawTurretRing(turretRingGraphics, st, initialStanding);
 
     const root = scene.add.container(st.x, st.y).setDepth(10);
     const shadowLayer = scene.add.container(SHADOW_DIR_X * 14, SHADOW_DIR_Y * 14);
@@ -115,10 +132,10 @@ export function createStationVisuals(
     }
 
     const label = scene.add
-      .text(0, 148 * scale, `${st.name}\n[${factionLabel} · ${ROLE_TAG[role]}]`, {
+      .text(0, 148 * scale, `${initialBadge.symbol} ${st.name}\n[${factionLabel} · ${ROLE_TAG[role]}]`, {
         fontFamily: 'system-ui, -apple-system, sans-serif',
         fontSize: '12px',
-        color: isPlayerFac ? PLAYER_BASE_COLOR : '#f8fafc',
+        color: isPlayerFac ? PLAYER_BASE_COLOR : initialBadge.color,
         align: 'center',
         stroke: '#020617',
         strokeThickness: 4,
@@ -141,6 +158,8 @@ export function createStationVisuals(
       trussImage,
       spireImage,
       navBeacons,
+      turretRingGraphics,
+      lastStandingKey: `${st.factionId}:${initialStanding}:${(st.garrisonStrength ?? 100) > 0 ? 1 : 0}`,
       label,
     });
     beacons.push({
@@ -164,8 +183,12 @@ export function updateStationVisuals(
   camCenterX = 0,
   camCenterY = 0,
   quality: Quality25D = 'high',
+  cameraZoom = 1,
+  resolveStanding?: (factionId: string) => DiplomacyStanding,
 ): void {
   const t = timeMs * 0.004;
+  const invScale = Phaser.Math.Clamp(1 / Math.max(0.45, cameraZoom), 1, 1.75);
+  const factions = getFactions();
   for (const st of visuals) {
     st.outerRing.rotation += 0.11 * dtSec;
     st.shadowRingImage.rotation = st.outerRing.rotation;
@@ -181,6 +204,22 @@ export function updateStationVisuals(
     for (const b of st.navBeacons) {
       const blink = Math.sin(t + b.phaseOffset) > 0.2 ? 0.95 : 0.18;
       b.sprite.setAlpha(blink).setScale(blink > 0.5 ? 0.85 : 0.52);
+    }
+
+    st.label.setScale(invScale);
+    const standing = resolveStanding ? resolveStanding(st.state.factionId) : st.state.factionId === PLAYER_BASE_FACTION_ID ? 'allied' : 'neutral';
+    const hasGarrison = (st.state.garrisonStrength ?? 100) > 0 ? 1 : 0;
+    const key = `${st.state.factionId}:${standing}:${hasGarrison}`;
+    if (st.lastStandingKey !== key) {
+      st.lastStandingKey = key;
+      const isPlayerFac = st.state.factionId === PLAYER_BASE_FACTION_ID;
+      const fac = factions.find((f) => f.id === st.state.factionId);
+      const facLabel = isPlayerFac ? '玩家势力' : (fac?.name ?? st.state.factionId);
+      const role: StationRole = st.state.stationType ?? 'capital';
+      const badge = getDiplomacyBadge(standing);
+      st.label.setText(`${badge.symbol} ${st.state.name}\n[${facLabel} · ${ROLE_TAG[role]}]`);
+      st.label.setColor(isPlayerFac ? PLAYER_BASE_COLOR : badge.color);
+      redrawTurretRing(st.turretRingGraphics, st.state, standing);
     }
   }
 }
@@ -211,6 +250,7 @@ export function syncStationVisualOwnership(
   visual.shadowHubImage.setTexture(spireKey).setScale(visual.scale);
 
   visual.color = colorHex;
+  visual.lastStandingKey = '';
   visual.label.setText(`${nextState.name}\n[${factionLabel} · ${ROLE_TAG[role]}]`);
   visual.label.setColor(colorHex);
   if (beacon) {

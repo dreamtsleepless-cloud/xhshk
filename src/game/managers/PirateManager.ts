@@ -9,6 +9,7 @@ import {
 } from '../../core/sectorZones';
 import { createShipFromBlueprint, getBlueprintCatalog, getModuleDef } from '../../core/shipGrid';
 import type { RiskRing, StationState } from '../../core/types';
+import type { SectorUnrestMetrics } from '../../core/worldSim';
 import { ShipEntity, type ShipControlInput } from '../entities/ShipEntity';
 import type { CombatManager } from './CombatManager';
 
@@ -58,7 +59,7 @@ export class PirateManager {
     const cells = createShipFromBlueprint(blueprintId);
     const ship = new ShipEntity(this.scene, x, y, cells, {
       faction: 'pirate',
-      label: ring === 'outer' ? `☠ ${bp?.name ?? '深空海盗'}` : bp?.name ?? '海盗船',
+      label: ring === 'outer' ? `[深空] ${bp?.name ?? '深空海盗'}` : bp?.name ?? '海盗船',
       labelColor: ring === 'outer' ? '#fb7185' : '#fca5a5',
     });
     ship.rotation = Math.random() * Math.PI * 2;
@@ -79,15 +80,19 @@ export class PirateManager {
     playerShip: ShipEntity,
     combat: CombatManager,
     stations: readonly StationState[] = [],
+    convoyShips: readonly ShipEntity[] = [],
+    unrest?: SectorUnrestMetrics,
   ): void {
     this.cleanupDestroyed();
 
     const playerRing = getRiskRing(playerShip.x, playerShip.y);
     const zoneCfg = getZonePirateSpawnConfig(playerRing);
+    const effectiveMaxPirates = zoneCfg.maxPirates + (unrest?.bonusMaxPirates ?? 0);
+    const effectiveIntervalMs = zoneCfg.spawnIntervalMs / Math.max(1, unrest?.pirateSpawnMultiplier ?? 1);
     this.spawnTimerMs += deltaMs;
-    if (zoneCfg.allowSpawn && this.spawnTimerMs >= zoneCfg.spawnIntervalMs) {
+    if (zoneCfg.allowSpawn && this.spawnTimerMs >= effectiveIntervalMs) {
       this.spawnTimerMs = 0;
-      if (this.pirates.length < zoneCfg.maxPirates && !playerShip.isDestroyed()) {
+      if (this.pirates.length < effectiveMaxPirates && !playerShip.isDestroyed()) {
         const pt = findSafePirateSpawnPoint(playerShip.x, playerShip.y, stations, 760, 1140);
         if (pt) {
           const spawnRing = getRiskRing(pt.x, pt.y);
@@ -105,9 +110,27 @@ export class PirateManager {
       const { ship } = entry;
       if (ship.isDestroyed()) continue;
 
-      const distToPlayer = Math.hypot(playerShip.x - ship.x, playerShip.y - ship.y);
       const pirateNearSafe = isWithinAnyStationRadius(ship.x, ship.y, stations, STATION_SAFE_ZONE_RADIUS + 140);
       let input: ShipControlInput;
+
+      let prey: ShipEntity | null = null;
+      let preyScore = DETECT_RANGE + 60;
+      if (playerAlive && !playerInSafeZone) {
+        const dPlayer = Math.hypot(playerShip.x - ship.x, playerShip.y - ship.y);
+        if (dPlayer <= DETECT_RANGE) {
+          prey = playerShip;
+          preyScore = dPlayer;
+        }
+      }
+      for (const convoy of convoyShips) {
+        if (convoy.isDestroyed() || convoy.factionId === 'black_market') continue;
+        if (isWithinAnyStationRadius(convoy.x, convoy.y, stations, STATION_SAFE_ZONE_RADIUS)) continue;
+        const dConvoy = Math.hypot(convoy.x - ship.x, convoy.y - ship.y);
+        if (dConvoy <= DETECT_RANGE + 60 && dConvoy * 0.92 < preyScore) {
+          preyScore = dConvoy * 0.92;
+          prey = convoy;
+        }
+      }
 
       if (pirateNearSafe) {
         const avoid = computeSafeZoneAvoidanceWaypoint(ship.x, ship.y, ship.x, ship.y, stations);
@@ -115,23 +138,24 @@ export class PirateManager {
           thrustForward: true, thrustReverse: false, brake: false,
           turnLeft: false, turnRight: false, aimWorldX: avoid.x, aimWorldY: avoid.y, usePointerAim: true,
         };
-      } else if (playerAlive && !playerInSafeZone && distToPlayer <= DETECT_RANGE) {
+      } else if (prey) {
+        const distToTarget = Math.hypot(prey.x - ship.x, prey.y - ship.y);
         const stats = ship.getStats();
         const maxWeaponRange = stats.weaponCells.reduce((maxR, cell) => Math.max(maxR, getModuleDef(cell.moduleId)?.stats.range ?? 480), 480);
         const isRammer = stats.ramProwCount > 0;
         const idealMin = isRammer ? 0 : maxWeaponRange >= 800 ? 350 : IDEAL_MIN_DIST;
         const idealMax = isRammer ? 45 : maxWeaponRange >= 800 ? 550 : IDEAL_MAX_DIST;
         const fireRange = Math.max(FIRE_RANGE, Math.min(760, maxWeaponRange * 0.85));
-        const angleToPlayer = Math.atan2(playerShip.y - ship.y, playerShip.x - ship.x) + Math.PI / 2;
-        const headingDiff = Math.abs(Phaser.Math.Angle.Wrap(angleToPlayer - ship.rotation));
+        const angleToTarget = Math.atan2(prey.y - ship.y, prey.x - ship.x) + Math.PI / 2;
+        const headingDiff = Math.abs(Phaser.Math.Angle.Wrap(angleToTarget - ship.rotation));
 
         input = {
-          thrustForward: distToPlayer > idealMax,
-          thrustReverse: distToPlayer < idealMin,
-          brake: !isRammer && distToPlayer >= idealMin && distToPlayer <= idealMax && ship.getSpeed() > 110,
-          turnLeft: false, turnRight: false, aimWorldX: playerShip.x, aimWorldY: playerShip.y, usePointerAim: true,
+          thrustForward: distToTarget > idealMax,
+          thrustReverse: distToTarget < idealMin,
+          brake: !isRammer && distToTarget >= idealMin && distToTarget <= idealMax && ship.getSpeed() > 110,
+          turnLeft: false, turnRight: false, aimWorldX: prey.x, aimWorldY: prey.y, usePointerAim: true,
         };
-        if (distToPlayer <= fireRange && headingDiff <= 0.34) combat.fireShipWeapons(ship, nowMs);
+        if (distToTarget <= fireRange && headingDiff <= 0.34) combat.fireShipWeapons(ship, nowMs, { x: prey.x, y: prey.y });
       } else {
         entry.patrolAngle += 0.38 * dtSec;
         const rawX = entry.anchorX + Math.cos(entry.patrolAngle) * 180;
