@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import { isHostilePair, type IffCheckResult } from '../../core/diplomacy';
 import { eventBus } from '../../core/eventBus';
 import { getModuleDef, getPowerEfficiency, shipGridToWorld, worldToShipGrid } from '../../core/shipGrid';
+import { computeWeaponShotHeat } from '../../core/shipSystems';
 import { TILE_SIZE, type CombatFaction, type DamageCellResult, type SoundKind } from '../../core/types';
 import { ASSET_KEYS } from '../ProceduralAssets';
 import { ProjectilePool, type Projectile } from '../entities/Projectile';
@@ -75,7 +76,7 @@ export class CombatManager {
     nowMs: number,
     aimTargetWorld?: { x: number; y: number } | null,
   ): boolean {
-    if (ship.isDestroyed()) return false;
+    if (ship.isDestroyed() || ship.isOverheated()) return false;
     const stats = ship.getStats();
     if (stats.weaponCells.length === 0) return false;
 
@@ -133,11 +134,17 @@ export class CombatManager {
 
       this.cooldowns.set(key, nowMs + cooldownMs);
       firedAny = true;
+      const heatGain = computeWeaponShotHeat(weapon.moduleId, stats.weaponCells.length);
+      const heatRes = ship.addWeaponHeat(heatGain);
+      if (heatRes.triggeredOverheat && ship.faction === 'player') {
+        eventBus.emit('ui:toast', { message: '⚠ 武器过热锁定！暂停开火等待系统散热', level: 'warning' });
+      }
       ship.triggerMuzzleFlash(weapon.gx, weapon.gy);
       if (ship.faction === 'player') {
         const sfx: SoundKind = piercing ? 'railgun' : pelletCount > 1 ? 'scatter' : 'pulse';
         eventBus.emit('sfx:play', { kind: sfx });
       }
+      if (ship.isOverheated()) break;
     }
     return firedAny;
   }
@@ -325,6 +332,16 @@ export class CombatManager {
       this.scene.cameras.main.shake(result.detachedCells.length > 0 ? 150 : 120, result.detachedCells.length > 0 ? 0.0065 : 0.005);
     } else {
       this.scene.cameras.main.shake(65, 0.0022);
+    }
+
+    if (result.reactorExplosions && result.reactorExplosions.length > 0) {
+      for (const exp of result.reactorExplosions) {
+        const rPos = shipGridToWorld(target.x, target.y, target.rotation, exp.gx, exp.gy, TILE_SIZE);
+        this.explosionEmitter.emitParticleAt(rPos.x, rPos.y, 20);
+        this.effects?.spawnDebrisExplosion(rPos.x, rPos.y, 'module', 0x22c55e);
+        this.effects?.spawnFloatingText(rPos.x, rPos.y - 12, '反应堆殉爆!', '#4ade80');
+      }
+      this.scene.cameras.main.shake(180, 0.0085);
     }
 
     for (const detached of result.detachedCells) {

@@ -966,3 +966,117 @@
     flex-direction: column;
   }
 }
+
+.workshop-warn-banner {
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(245, 158, 11, 0.14);
+  border: 1px solid rgba(245, 158, 11, 0.45);
+  color: #fde68a;
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.bp-shop-section {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid rgba(148, 163, 184, 0.2);
+}
+
+.bp-shop-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+  font-size: 13px;
+  color: #e2e8f0;
+}
+
+.bp-shop-head span {
+  font-size: 11px;
+  color: #7dd3fc;
+}
+
+.bp-shop-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+  gap: 10px;
+}
+
+.bp-shop-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.85);
+  border: 1px solid rgba(56, 189, 248, 0.24);
+}
+
+.bp-shop-card.is-owned {
+  border-color: rgba(74, 222, 128, 0.4);
+}
+
+.bp-shop-top {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+}
+
+.bp-shop-mini-grid {
+  flex-shrink: 0;
+  display: grid;
+  grid-template-columns: repeat(var(--bp-size, 5), 6px);
+  grid-template-rows: repeat(var(--bp-size, 5), 6px);
+  gap: 1px;
+  padding: 5px;
+  border-radius: 6px;
+  background: rgba(2, 6, 23, 0.9);
+  border: 1px solid rgba(148, 163, 184, 0.2);
+}
+
+.bp-shop-cell {
+  width: 6px;
+  height: 6px;
+  border-radius: 1px;
+  background: rgba(30, 41, 59, 0.35);
+}
+
+.bp-shop-cell.is-core { background: #38bdf8; }
+.bp-shop-cell.is-weapon { background: #f43f5e; }
+.bp-shop-cell.is-thruster { background: #f59e0b; }
+.bp-shop-cell.is-hull { background: #94a3b8; }
+
+.bp-shop-meta {
+  min-width: 0;
+  flex: 1;
+}
+
+.bp-shop-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 4px;
+  font-size: 13px;
+}
+
+.bp-shop-role {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(56, 189, 248, 0.16);
+  color: #7dd3fc;
+  font-size: 10px;
+}
+
+.bp-shop-tier {
+  font-size: 11px;
+  color: #94a3b8;
+}
+
+.bp-shop-tier.is-warn {
+  color: #fbbf24;
+}

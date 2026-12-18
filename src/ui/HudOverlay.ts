@@ -46,6 +46,10 @@ export class HudOverlay {
   private readonly shieldEl: HTMLSpanElement;
   private readonly shieldTrackEl: HTMLDivElement;
   private readonly shieldBarEl: HTMLDivElement;
+  private readonly heatRowEl: HTMLDivElement;
+  private readonly heatEl: HTMLSpanElement;
+  private readonly heatTrackEl: HTMLDivElement;
+  private readonly heatBarEl: HTMLDivElement;
   private readonly powerEl: HTMLSpanElement;
   private readonly massThrustEl: HTMLSpanElement;
   private readonly cargoEl: HTMLSpanElement;
@@ -105,6 +109,11 @@ export class HudOverlay {
             <span class="hud-value is-shield" data-field="shield">0 / 0</span>
           </div>
           <div class="hud-bar-track" data-field="shieldTrack" style="display:none"><div class="hud-shield-fill" data-field="shieldBar"></div></div>
+          <div class="hud-row" data-field="heatRow" style="display:none">
+            <span class="hud-label">武器热量</span>
+            <span class="hud-value" data-field="heat">0 / 100</span>
+          </div>
+          <div class="hud-bar-track" data-field="heatTrack" style="display:none"><div class="hud-heat-fill" data-field="heatBar"></div></div>
           <div class="hud-row">
             <span class="hud-label">金币</span>
             <span class="hud-value hud-credits" data-field="credits">0 CR</span>
@@ -172,6 +181,10 @@ export class HudOverlay {
     this.shieldEl = this.root.querySelector('[data-field="shield"]')!;
     this.shieldTrackEl = this.root.querySelector('[data-field="shieldTrack"]')!;
     this.shieldBarEl = this.root.querySelector('[data-field="shieldBar"]')!;
+    this.heatRowEl = this.root.querySelector('[data-field="heatRow"]')!;
+    this.heatEl = this.root.querySelector('[data-field="heat"]')!;
+    this.heatTrackEl = this.root.querySelector('[data-field="heatTrack"]')!;
+    this.heatBarEl = this.root.querySelector('[data-field="heatBar"]')!;
     this.powerEl = this.root.querySelector('[data-field="power"]')!;
     this.massThrustEl = this.root.querySelector('[data-field="massThrust"]')!;
     this.cargoEl = this.root.querySelector('[data-field="cargo"]')!;
@@ -325,6 +338,21 @@ export class HudOverlay {
     } else {
       this.shieldRowEl.style.display = 'none';
       this.shieldTrackEl.style.display = 'none';
+    }
+
+    const heatCur = Math.max(0, Math.round(data.heat ?? 0));
+    const heatMax = Math.max(60, Math.round(data.maxHeat ?? 100));
+    if (heatCur > 0 || data.overheated) {
+      const heatPct = Math.min(100, Math.round((heatCur / heatMax) * 100));
+      this.heatRowEl.style.display = 'flex';
+      this.heatTrackEl.style.display = 'block';
+      this.heatEl.textContent = data.overheated ? `过热散热 (${heatPct}%)` : `${heatCur} / ${heatMax}`;
+      this.heatEl.className = `hud-value ${data.overheated || heatPct >= 75 ? 'is-danger' : 'is-heat'}`;
+      this.heatBarEl.style.width = `${heatPct}%`;
+      this.heatBarEl.classList.toggle('is-overheated', Boolean(data.overheated));
+    } else {
+      this.heatRowEl.style.display = 'none';
+      this.heatTrackEl.style.display = 'none';
     }
 
     const powerSign = stats.powerBalance > 0 ? '+' : '';

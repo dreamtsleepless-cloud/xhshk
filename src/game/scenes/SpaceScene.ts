@@ -430,6 +430,7 @@ export class SpaceScene extends Phaser.Scene {
 
     const coreHp = this.playerShip.getCoreHp();
     const shield = this.playerShip.getShield();
+    const heat = this.playerShip.getHeat();
     const stats = this.playerShip.getStats();
     const warehouseCount = Object.values(this.playerState.moduleWarehouse).reduce((sum, n) => sum + n, 0);
     const safeBase = this.playerBaseDirector.getSafeZoneStation();
@@ -439,6 +440,7 @@ export class SpaceScene extends Phaser.Scene {
     eventBus.emit('hud:update', {
       credits: this.playerState.credits, stats, usedCargo: getUsedCargoVolume(this.playerState.cargo),
       coreHp: coreHp.hp, coreMaxHp: coreHp.maxHp, warehouseCount, shield: shield.current, maxShield: shield.max,
+      heat: heat.current, maxHeat: heat.max, overheated: heat.overheated,
       activeDrones: this.droneManager.getDroneCountFor(this.playerShip.shipId), maxDrones: Math.min(6, stats.droneCapacity),
       activePirates: this.pirateManager.getActiveCount(), activeConvoys: this.fleetDirector.getActiveConvoyCount(),
       wingmanCount: this.wingmanBrain.getShips().length, wingmanOrder: this.wingmanBrain.getOrder(),

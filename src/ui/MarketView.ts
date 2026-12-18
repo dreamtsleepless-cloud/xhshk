@@ -13,8 +13,14 @@ import {
 import { eventBus } from '../core/eventBus';
 import { PLAYER_BASE_FACTION_ID } from '../core/playerBase';
 import { getTradePactModifiers } from '../core/playerDiplomacy';
+import {
+  type StandardBlueprintDef,
+  buyStandardBlueprint,
+  getStandardBlueprintsForStation,
+  hasUnlockedStandardBlueprint,
+} from '../core/standardBlueprints';
 import type { PlayerState, StationState } from '../core/types';
-import { buyModuleFromShop, getStationShopModules } from '../core/workshop';
+import { buyModuleFromShop, getStationShopModules, resolvePlayerHullTier } from '../core/workshop';
 import { getWorkshopModuleIconUrl } from './WorkshopModuleIcon';
 import { formatModuleCoreStats } from './WorkshopView';
 
@@ -156,12 +162,30 @@ export function renderMarketTab(
   container.appendChild(table);
 }
 
+function renderStandardMiniPreview(bp: StandardBlueprintDef): string {
+  let maxCoord = 2;
+  for (const c of bp.cells) maxCoord = Math.max(maxCoord, Math.abs(c.gx), Math.abs(c.gy));
+  const r = Math.min(5, Math.max(2, maxCoord));
+  const size = r * 2 + 1;
+  const map = new Map(bp.cells.map((c) => [`${c.gx},${c.gy}`, c.moduleId]));
+  const out: string[] = [];
+  for (let gy = -r; gy <= r; gy++) {
+    for (let gx = -r; gx <= r; gx++) {
+      const mod = map.get(`${gx},${gy}`);
+      const cls = !mod ? '' : gx === 0 && gy === 0 ? 'is-core' : mod.startsWith('weapon_') ? 'is-weapon' : mod === 'thruster_ion' ? 'is-thruster' : 'is-hull';
+      out.push(`<span class="bp-shop-cell ${cls}"></span>`);
+    }
+  }
+  return `<div class="bp-shop-mini-grid" style="--bp-size:${size}">${out.join('')}</div>`;
+}
+
 export function renderShopTab(
   container: HTMLElement,
   player: PlayerState,
   station: StationState,
   callbacks: MarketSyncCallbacks,
   simTimeSec = 0,
+  onJumpToBlueprint?: (blueprintId: string) => void,
 ): void {
   const faction = getFactions().find((f) => f.id === station.factionId);
   const { modules, specialtyIds } = getStationShopModules(station.factionId, undefined, undefined, station);
@@ -215,6 +239,63 @@ export function renderShopTab(
     grid.appendChild(card);
   }
 
+  const blueprints = getStandardBlueprintsForStation(station.factionId, station.stationType);
+  const playerTier = resolvePlayerHullTier(player);
+  const bpSection = document.createElement('section');
+  bpSection.className = 'bp-shop-section';
+  bpSection.innerHTML = `
+    <div class="bp-shop-head">
+      <strong>📐 制式舰船图纸（懒人一键成型 · 买后可在工坊直接补齐装配）</strong>
+      <span>当前船体等级：T${playerTier}</span>
+    </div>
+  `;
+  const bpGrid = document.createElement('div');
+  bpGrid.className = 'bp-shop-grid';
+
+  for (const bp of blueprints) {
+    const owned = hasUnlockedStandardBlueprint(player, bp.id);
+    const unitCost = Math.max(1, Math.round(bp.cost * tradeMods.moduleDiscount));
+    const needUpgrade = bp.requiredTier > playerTier;
+    const card = document.createElement('div');
+    card.className = `bp-shop-card ${owned ? 'is-owned' : ''}`;
+    card.innerHTML = `
+      <div class="bp-shop-top">
+        ${renderStandardMiniPreview(bp)}
+        <div class="bp-shop-meta">
+          <div class="bp-shop-title">
+            <strong>${bp.name}</strong>
+            <span class="bp-shop-role">${bp.roleTag}</span>
+            <span class="bp-shop-tier ${needUpgrade ? 'is-warn' : ''}">需 T${bp.requiredTier} · ${bp.cells.length} 格</span>
+          </div>
+          <div class="shop-card-desc">${bp.description}</div>
+        </div>
+      </div>
+      <div class="shop-card-footer">
+        <span class="price-val">${owned ? '✓ 已录入蓝图库' : `${unitCost} CR`}${!owned && unitCost < bp.cost ? ` <del style="color:#64748b">${bp.cost}</del>` : ''}</span>
+        <button type="button" class="action-btn ${owned ? 'is-bp-owned' : ''}" ${!owned && player.credits < unitCost ? 'disabled' : ''}>
+          ${owned ? '前往工坊一键装配 →' : `购买图纸 (${unitCost} CR)`}
+        </button>
+      </div>
+    `;
+    card.querySelector('button')?.addEventListener('click', () => {
+      if (owned) {
+        onJumpToBlueprint?.(bp.id);
+        return;
+      }
+      const res = buyStandardBlueprint(player, bp.id, { discountMultiplier: tradeMods.moduleDiscount });
+      if (!res.success || !res.blueprint) {
+        return callbacks.onError(res.reason === 'already_owned' ? '已拥有该制式图纸' : '金币不足，无法购买图纸');
+      }
+      callbacks.onMutated(res.playerState, station, {
+        message: `已购买制式图纸「${bp.name}」，可前往拼船工坊一键装配！`,
+        level: 'success',
+      });
+    });
+    bpGrid.appendChild(card);
+  }
+  bpSection.appendChild(bpGrid);
+
   container.innerHTML = '';
   container.append(banner, grid);
+  if (blueprints.length > 0) container.appendChild(bpSection);
 }

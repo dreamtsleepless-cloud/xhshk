@@ -3,8 +3,10 @@ import { getDiplomacyBadge } from '../../core/diplomacy';
 import { eventBus } from '../../core/eventBus';
 import {
   applyDamageToCell,
+  calculateMaxShipSpeed,
   calculateShipBoundingRadius,
   calculateShipStats,
+  calculateTurnRateFactor,
   getModuleDef,
   getPowerEfficiency,
 } from '../../core/shipGrid';
@@ -81,7 +83,6 @@ export interface ShipEntityOptions {
   exhaustTint?: number[];
 }
 
-const MAX_SPEED = 480;
 const BASE_ACCEL_SCALE = 55;
 let nextShipSeq = 1;
 
@@ -115,6 +116,7 @@ export class ShipEntity extends Phaser.GameObjects.Container {
   private currentLabelInvScale = 1;
   private exhaustAccumulator = 0;
   private rcsCooldownAcc = 0;
+  private overheatSparkAcc = 0;
   private damageSparkAcc = 0;
   private pulseClock = Math.random() * Math.PI * 2;
   private hitFlashTimer?: Phaser.Time.TimerEvent;
@@ -422,7 +424,9 @@ export class ShipEntity extends Phaser.GameObjects.Container {
     const efficiency = getPowerEfficiency(this.stats.powerBalance);
     const coreCell = this.cells.find((c) => c.gx === 0 && c.gy === 0);
     const baseTurnRate = (coreCell ? getModuleDef(coreCell.moduleId)?.stats.turnRate : undefined) ?? 2.4;
-    const massFactor = Phaser.Math.Clamp(24 / Math.max(12, this.stats.totalMass), 0.45, 1.25);
+    const massFactor =
+      this.stats.turnRateFactor ??
+      calculateTurnRateFactor(this.stats.totalMass, this.stats.momentOfInertia ?? Math.max(12, this.stats.totalMass));
     const turnSpeed = baseTurnRate * efficiency * massFactor;
     const prevRotation = this.rotation;
 
@@ -505,10 +509,21 @@ export class ShipEntity extends Phaser.GameObjects.Container {
 
     this.bodyRef.velocity.scale(Math.exp(-(input.brake ? 5.5 : 0.65) * dtSec));
 
+    const maxSpeed = this.stats.maxSpeed ?? calculateMaxShipSpeed(this.stats.totalMass);
     if (input.brake && this.bodyRef.velocity.lengthSq() < 4) {
       this.bodyRef.velocity.set(0, 0);
-    } else if (this.bodyRef.velocity.length() > MAX_SPEED) {
-      this.bodyRef.velocity.setLength(MAX_SPEED);
+    } else if (this.bodyRef.velocity.length() > maxSpeed) {
+      this.bodyRef.velocity.setLength(maxSpeed);
+    }
+
+    if (this.systems.isOverheated()) {
+      this.overheatSparkAcc += dtSec;
+      if (this.overheatSparkAcc >= 0.14) {
+        this.overheatSparkAcc = 0;
+        const ang = Math.random() * Math.PI * 2;
+        const rad = Math.max(10, this.boundingRadius * 0.55);
+        this.sparkEmitter.emitParticleAt(this.x + Math.cos(ang) * rad, this.y + Math.sin(ang) * rad, 2);
+      }
     }
 
     const palette = FACTION_PALETTES[this.paletteId];
@@ -576,6 +591,9 @@ export class ShipEntity extends Phaser.GameObjects.Container {
     return { hp: core?.hp ?? 0, maxHp: def?.maxHp ?? 100 };
   }
   getShield(): { current: number; max: number } { return this.systems.getShield(); }
+  isOverheated(): boolean { return this.systems.isOverheated(); }
+  addWeaponHeat(amount: number): { triggeredOverheat: boolean } { return this.systems.addWeaponHeat(amount); }
+  getHeat(): { current: number; max: number; overheated: boolean } { return this.systems.getHeat(); }
   isDestroyed(): boolean { return this.destroyedFlag; }
   getSpeed(): number { return this.bodyRef.velocity.length(); }
   setVelocity(vx: number, vy: number): void {

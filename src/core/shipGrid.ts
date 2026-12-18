@@ -142,6 +142,36 @@ export function removeModule(cells: readonly PlacedModule[], gx: number, gy: num
   return { removed: true, remainingCells: connected, detachedCells: detached };
 }
 
+export function calculateTurnRateFactor(totalMass: number, momentOfInertia: number): number {
+  const denom = Math.max(24, Math.sqrt(Math.max(1, momentOfInertia) * Math.max(12, totalMass)));
+  return Math.round(Math.max(0.15, Math.min(1.25, 42 / denom)) * 1000) / 1000;
+}
+
+export function calculateMaxShipSpeed(totalMass: number): number {
+  if (totalMass <= 90) return 480;
+  return Math.round(Math.max(290, 480 - (totalMass - 90) * 0.72));
+}
+
+export function countAdjacentReactorPairs(
+  cells: readonly PlacedModule[],
+  catalog: readonly ModuleDefinition[] = DEFAULT_MODULES,
+): number {
+  const modMap = buildModuleMap(catalog);
+  const reactorKeys = new Set<string>();
+  for (const cell of cells) {
+    if (modMap.get(cell.moduleId)?.category === 'reactor') {
+      reactorKeys.add(cellKey(cell.gx, cell.gy));
+    }
+  }
+  let pairs = 0;
+  for (const key of reactorKeys) {
+    const [gx, gy] = key.split(',').map(Number);
+    if (reactorKeys.has(cellKey(gx + 1, gy))) pairs += 1;
+    if (reactorKeys.has(cellKey(gx, gy + 1))) pairs += 1;
+  }
+  return pairs;
+}
+
 export function calculateShipStats(
   cells: readonly PlacedModule[],
   catalog: readonly ModuleDefinition[] = DEFAULT_MODULES,
@@ -154,12 +184,14 @@ export function calculateShipStats(
     ramProwCount: 0, ramDamageBonus: 0, ramRecoilReduction: 0,
   };
   const minPos = (cur: number, val?: number): number => (val && val > 0 ? (cur === 0 ? val : Math.min(cur, val)) : cur);
+  let momentOfInertia = 0;
 
   for (const cell of cells) {
     const def = modMap.get(cell.moduleId);
     if (!def) throw new Error(`Unknown moduleId in shipCells: ${cell.moduleId}`);
     const s = def.stats;
     stats.totalMass += def.mass;
+    momentOfInertia += def.mass * (1 + (cell.gx * cell.gx + cell.gy * cell.gy) * 0.85);
     stats.powerBalance += def.powerDelta;
     stats.totalThrust += s.thrust ?? 0;
     stats.cargoCapacity += s.cargoCapacity ?? 0;
@@ -179,6 +211,13 @@ export function calculateShipStats(
 
   if (stats.maxShield > 0 && stats.shieldRechargeDelaySec === 0) stats.shieldRechargeDelaySec = 4;
   if (stats.repairPerTick > 0 && stats.repairIntervalSec === 0) stats.repairIntervalSec = 2;
+  stats.momentOfInertia = Math.round(momentOfInertia * 10) / 10;
+  stats.turnRateFactor = calculateTurnRateFactor(stats.totalMass, momentOfInertia);
+  stats.maxSpeed = calculateMaxShipSpeed(stats.totalMass);
+  stats.heatCapacity = 100 + Math.min(80, Math.floor(stats.totalMass * 0.25));
+  stats.coolingRate = Math.round((24 + Math.max(0, stats.powerBalance) * 0.55) * 10) / 10;
+  stats.weaponHeatMultiplier = Math.round((1 + Math.max(0, stats.weaponCells.length - 4) * 0.16) * 100) / 100;
+  stats.adjacentReactorPairs = countAdjacentReactorPairs(cells, catalog);
   return stats;
 }
 
@@ -258,6 +297,7 @@ export function applyDamageToCell(
   gx: number,
   gy: number,
   damage: number,
+  catalog: readonly ModuleDefinition[] = DEFAULT_MODULES,
 ): DamageCellResult {
   const targetIndex = cells.findIndex((c) => c.gx === gx && c.gy === gy);
   if (targetIndex === -1) {
@@ -275,11 +315,59 @@ export function applyDamageToCell(
   }
 
   const destroyedCell = { ...target };
-  const survivors = nextCells.filter((_, idx) => idx !== targetIndex);
+  const byKey = new Map<string, PlacedModule>();
+  for (let i = 0; i < nextCells.length; i++) {
+    if (i !== targetIndex) byKey.set(cellKey(nextCells[i].gx, nextCells[i].gy), nextCells[i]);
+  }
   if (gx === 0 && gy === 0) {
-    return { hit: true, destroyedCell, detachedCells: survivors, remainingCells: [], coreDestroyed: true };
+    return { hit: true, destroyedCell, detachedCells: Array.from(byKey.values()), remainingCells: [], coreDestroyed: true };
   }
 
+  const modMap = buildModuleMap(catalog);
+  const reactorExplosions: Array<{ gx: number; gy: number; damage: number }> = [];
+  const blastQueue: PlacedModule[] = [];
+  if ((modMap.get(destroyedCell.moduleId)?.stats.explosionDamage ?? 0) > 0) {
+    blastQueue.push(destroyedCell);
+  }
+
+  for (let head = 0; head < blastQueue.length; head++) {
+    const src = blastQueue[head];
+    const blastDmg = modMap.get(src.moduleId)?.stats.explosionDamage ?? 0;
+    if (blastDmg <= 0) continue;
+    reactorExplosions.push({ gx: src.gx, gy: src.gy, damage: blastDmg });
+
+    for (const [dx, dy] of ORTHOGONAL_DIRS) {
+      const nKey = cellKey(src.gx + dx, src.gy + dy);
+      const neighbor = byKey.get(nKey);
+      if (!neighbor) continue;
+      neighbor.hp = Math.max(0, neighbor.hp - blastDmg);
+      if (neighbor.hp <= 0) {
+        byKey.delete(nKey);
+        if (neighbor.gx === 0 && neighbor.gy === 0) {
+          return {
+            hit: true,
+            destroyedCell,
+            detachedCells: Array.from(byKey.values()),
+            remainingCells: [],
+            coreDestroyed: true,
+            reactorExplosions,
+          };
+        }
+        if ((modMap.get(neighbor.moduleId)?.stats.explosionDamage ?? 0) > 0) {
+          blastQueue.push({ ...neighbor });
+        }
+      }
+    }
+  }
+
+  const survivors = Array.from(byKey.values());
   const { connected, detached } = findDisconnectedCells(survivors);
-  return { hit: true, destroyedCell, detachedCells: detached, remainingCells: connected, coreDestroyed: false };
+  return {
+    hit: true,
+    destroyedCell,
+    detachedCells: detached,
+    remainingCells: connected,
+    coreDestroyed: false,
+    ...(reactorExplosions.length > 0 ? { reactorExplosions } : {}),
+  };
 }

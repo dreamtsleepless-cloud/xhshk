@@ -247,4 +247,34 @@ describe('shipGrid', () => {
       gy: 2,
     });
   });
+
+  it('penalizes turn rate and max speed on oversized hulls and triggers reactor chain explosions', () => {
+    const starterStats = calculateShipStats(createShipFromBlueprint('player_starter'));
+    let largeShip = createShipFromBlueprint('player_starter');
+    for (let gy = -4; gy <= 4; gy++) {
+      for (let gx = -4; gx <= 4; gx++) {
+        if (largeShip.some((c) => c.gx === gx && c.gy === gy)) continue;
+        largeShip.push({ gx, gy, moduleId: 'hull_scrap', hp: 90 });
+      }
+    }
+    const largeStats = calculateShipStats(largeShip);
+    expect(largeStats.turnRateFactor!).toBeLessThan(starterStats.turnRateFactor! * 0.4);
+    expect(largeStats.maxSpeed!).toBeLessThan(starterStats.maxSpeed!);
+
+    // 相邻双反应堆在 (0,1) 与 (0,2)，击穿 (0,1) 应引发连锁殉爆并炸断尾部及重创核心
+    let chainShip = createShipFromBlueprint('player_starter');
+    chainShip = chainShip.filter((c) => !(c.gx === 0 && c.gy === 1));
+    chainShip.push(
+      { gx: 0, gy: 1, moduleId: 'reactor_mini', hp: 60 },
+      { gx: 0, gy: 2, moduleId: 'reactor_mini', hp: 35 },
+      { gx: 0, gy: 3, moduleId: 'thruster_ion', hp: 45 },
+    );
+    expect(calculateShipStats(chainShip).adjacentReactorPairs).toBe(1);
+
+    const blast = applyDamageToCell(chainShip, 0, 1, 60);
+    expect(blast.coreDestroyed).toBe(false);
+    expect(blast.reactorExplosions).toHaveLength(2);
+    expect(blast.remainingCells.find((c) => c.gx === 0 && c.gy === 0)!.hp).toBe(60);
+    expect(blast.remainingCells.some((c) => c.gx === 0 && c.gy === 3)).toBe(false);
+  });
 });

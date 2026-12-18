@@ -122,6 +122,10 @@ body {
   color: #22d3ee;
 }
 
+.hud-value.is-heat {
+  color: #fb923c;
+}
+
 .hud-bar-track {
   height: 5px;
   border-radius: 999px;
@@ -141,6 +145,17 @@ body {
   width: 100%;
   background: linear-gradient(90deg, #06b6d4, #67e8f9);
   transition: width 120ms ease;
+}
+
+.hud-heat-fill {
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg, #f59e0b, #ef4444);
+  transition: width 100ms ease;
+}
+
+.hud-heat-fill.is-overheated {
+  background: linear-gradient(90deg, #ef4444, #fb7185);
 }
 
 .hud-cargo-fill {

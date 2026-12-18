@@ -175,3 +175,75 @@ export function tickAutoRepair(
 
   return { repaired: totalHealed > 0, nextCells, nextAccumulatorSec: acc, totalHealed };
 }
+
+export interface HeatState {
+  current: number;
+  max: number;
+  coolingRate: number;
+  overheated: boolean;
+}
+
+const WEAPON_SHOT_HEAT: Readonly<Record<string, number>> = {
+  weapon_railgun: 18,
+  weapon_scatter: 10,
+  weapon_pulse: 5,
+};
+
+export function createHeatState(stats: ShipStats): HeatState {
+  return {
+    current: 0,
+    max: Math.max(60, stats.heatCapacity ?? 100),
+    coolingRate: Math.max(12, stats.coolingRate ?? 24),
+    overheated: false,
+  };
+}
+
+export function syncHeatWithStats(state: HeatState, stats: ShipStats): HeatState {
+  const max = Math.max(60, stats.heatCapacity ?? 100);
+  const current = clamp(state.current, 0, max);
+  return {
+    current,
+    max,
+    coolingRate: Math.max(12, stats.coolingRate ?? 24),
+    overheated: state.overheated && current > max * 0.35,
+  };
+}
+
+export function computeWeaponShotHeat(moduleId: string, totalWeaponCount: number): number {
+  const base = WEAPON_SHOT_HEAT[moduleId] ?? 6;
+  const mult = 1 + Math.max(0, totalWeaponCount - 4) * 0.16;
+  return Math.round(base * mult * 100) / 100;
+}
+
+export function addWeaponHeat(
+  state: HeatState,
+  amount: number,
+): { nextState: HeatState; triggeredOverheat: boolean } {
+  if (!Number.isFinite(amount) || amount <= 0) {
+    return { nextState: { ...state }, triggeredOverheat: false };
+  }
+  const current = Math.min(state.max, Math.round((state.current + amount) * 100) / 100);
+  const triggeredOverheat = !state.overheated && current >= state.max;
+  return {
+    nextState: {
+      ...state,
+      current,
+      overheated: state.overheated || current >= state.max,
+    },
+    triggeredOverheat,
+  };
+}
+
+export function tickHeatCooling(
+  state: HeatState,
+  dtSec: number,
+  powerEfficiency = 1,
+): HeatState {
+  if (!Number.isFinite(dtSec) || dtSec <= 0 || state.current <= 0) {
+    return { ...state };
+  }
+  const rate = state.coolingRate * Math.max(0.4, powerEfficiency) * (state.overheated ? 1.15 : 1);
+  const current = Math.max(0, Math.round((state.current - rate * dtSec) * 100) / 100);
+  const overheated = state.overheated ? current > state.max * 0.35 : false;
+  return { ...state, current, overheated };
+}

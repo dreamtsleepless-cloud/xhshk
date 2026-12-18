@@ -96,6 +96,10 @@ export class WorkshopView {
   private mode: 'install' | 'uninstall' = 'install';
   private readonly blueprintPanel = new WorkshopBlueprintPanel();
 
+  focusBlueprint(blueprintId: string): void {
+    this.blueprintPanel.focusBlueprint(blueprintId);
+  }
+
   private updateInspector(el: HTMLElement, moduleId: string | null, placed?: PlacedModule): void {
     const def = moduleId ? getModuleDef(moduleId) : undefined;
     if (!def) {
@@ -317,11 +321,17 @@ export class WorkshopView {
     const right = document.createElement('div');
     right.className = 'workshop-panel';
     const extraStats = [
+      `<div class="stat-line"><span>机动 / 极速</span><strong>${(stats.turnRateFactor ?? 1).toFixed(2)}x · ${stats.maxSpeed ?? 480}</strong></div>`,
+      `<div class="stat-line"><span>热负荷 / 散热</span><strong class="${(stats.weaponHeatMultiplier ?? 1) > 1.2 ? 'text-danger' : 'text-ok'}">${(stats.weaponHeatMultiplier ?? 1).toFixed(2)}x · ${stats.coolingRate ?? 24}/s</strong></div>`,
       stats.maxShield > 0 ? `<div class="stat-line"><span>能量护盾</span><strong class="text-ok">${stats.maxShield} (${stats.shieldRechargeRate}/s)</strong></div>` : '',
       stats.repairPerTick > 0 ? `<div class="stat-line"><span>纳米维修</span><strong class="text-ok">+${stats.repairPerTick} / ${stats.repairIntervalSec}s</strong></div>` : '',
       stats.droneCapacity > 0 ? `<div class="stat-line"><span>无人机编队</span><strong class="text-ok">${Math.min(6, stats.droneCapacity)} 架</strong></div>` : '',
       stats.ramProwCount > 0 ? `<div class="stat-line"><span>重型撞角</span><strong class="text-ok">${stats.ramProwCount} 具 (减伤${Math.round(stats.ramRecoilReduction * 100)}%)</strong></div>` : '',
     ].join('');
+    const reactorWarn =
+      (stats.adjacentReactorPairs ?? 0) > 0
+        ? `<div class="workshop-warn-banner">⚠ 检测到 ${stats.adjacentReactorPairs} 组相邻反应堆，受击可能触发连锁殉爆！建议用装甲隔开</div>`
+        : '';
 
     right.innerHTML = `
       <h4 class="panel-subtitle">舰船实时性能</h4>
@@ -340,6 +350,7 @@ export class WorkshopView {
         <div class="stat-line"><span>货舱容量</span><strong>${usedCargo} / ${stats.cargoCapacity}</strong></div>
         ${extraStats}
       </div>
+      ${reactorWarn}
       <div class="repair-box">
         <div class="repair-info">
           <strong>${tierSpec.name}</strong> · ${tierSpec.description}

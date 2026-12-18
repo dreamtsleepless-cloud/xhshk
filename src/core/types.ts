@@ -24,6 +24,13 @@ export interface ShipStats {
   ramProwCount: number;
   ramDamageBonus: number;
   ramRecoilReduction: number;
+  momentOfInertia?: number;
+  turnRateFactor?: number;
+  maxSpeed?: number;
+  heatCapacity?: number;
+  coolingRate?: number;
+  weaponHeatMultiplier?: number;
+  adjacentReactorPairs?: number;
 }
 
 export type StationRole = 'capital' | 'industry' | 'outpost';
@@ -242,6 +249,7 @@ export interface DamageCellResult {
   remainingCells: PlacedModule[];
   coreDestroyed: boolean;
   shieldAbsorbed?: number;
+  reactorExplosions?: Array<{ gx: number; gy: number; damage: number }>;
 }
 
 export type TradeFailureReason =
@@ -688,6 +696,9 @@ export interface HudTelemetryPayload {
   bossStatus?: BossHudStatus;
   airspace?: AirspaceStatus;
   hullTier?: HullTier;
+  heat?: number;
+  maxHeat?: number;
+  overheated?: boolean;
 }
 
 export interface ToastPayload {

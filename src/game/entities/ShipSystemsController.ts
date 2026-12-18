@@ -2,10 +2,15 @@ import Phaser from 'phaser';
 import { getPowerEfficiency } from '../../core/shipGrid';
 import {
   absorbDamageWithShield,
+  addWeaponHeat,
+  createHeatState,
   createShieldState,
+  syncHeatWithStats,
   syncShieldWithStats,
   tickAutoRepair,
+  tickHeatCooling,
   tickShieldRecharge,
+  type HeatState,
   type ShieldState,
 } from '../../core/shipSystems';
 import type { PlacedModule, ShipStats } from '../../core/types';
@@ -82,6 +87,7 @@ export class ShipSystemsController {
   private readonly shieldImage: Phaser.GameObjects.Image;
   private readonly shieldHighlightImage: Phaser.GameObjects.Image;
   private shield: ShieldState;
+  private heat: HeatState;
   private repairAccSec = 0;
   private shieldFlashAlpha = 0;
   private shieldBounce = 0;
@@ -91,6 +97,7 @@ export class ShipSystemsController {
   constructor(scene: Phaser.Scene, initialStats: ShipStats) {
     this.scene = scene;
     this.shield = createShieldState(initialStats);
+    this.heat = createHeatState(initialStats);
     this.graphics = scene.add.graphics().setDepth(21);
     this.shieldImage = scene.add
       .image(0, 0, ASSET_KEYS.hexShield)
@@ -106,6 +113,25 @@ export class ShipSystemsController {
 
   syncStats(stats: ShipStats): void {
     this.shield = syncShieldWithStats(this.shield, stats);
+    this.heat = syncHeatWithStats(this.heat, stats);
+  }
+
+  addWeaponHeat(amount: number): { triggeredOverheat: boolean } {
+    const res = addWeaponHeat(this.heat, amount);
+    this.heat = res.nextState;
+    return { triggeredOverheat: res.triggeredOverheat };
+  }
+
+  isOverheated(): boolean {
+    return this.heat.overheated;
+  }
+
+  getHeat(): { current: number; max: number; overheated: boolean } {
+    return {
+      current: Math.round(this.heat.current),
+      max: Math.round(this.heat.max),
+      overheated: this.heat.overheated,
+    };
   }
 
   grantInvulnerability(seconds: number): void {
@@ -169,6 +195,7 @@ export class ShipSystemsController {
     if (this.shield.max > 0) {
       this.shield = tickShieldRecharge(this.shield, dtSec * shieldRechargeScale, efficiency);
     }
+    this.heat = tickHeatCooling(this.heat, dtSec, efficiency);
 
     if (stats.repairPerTick > 0) {
       const rep = tickAutoRepair(host.getCells(), this.repairAccSec, dtSec, stats);

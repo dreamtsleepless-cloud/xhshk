@@ -72,6 +72,12 @@ export class WorkshopBlueprintPanel {
   private drawerOpen = false;
   private saveFormOpen = false;
 
+  focusBlueprint(blueprintId: string): void {
+    this.selectedBlueprintId = blueprintId;
+    this.drawerOpen = true;
+    this.saveFormOpen = false;
+  }
+
   render(
     mount: HTMLElement,
     player: PlayerState,

@@ -285,7 +285,11 @@ export class DockModal {
     } else if (this.activeTab === 'market') {
       renderMarketTab(this.bodyEl, this.playerState, this.stationState, marketCallbacks, this.simTimeSec);
     } else if (this.activeTab === 'shop') {
-      renderShopTab(this.bodyEl, this.playerState, this.stationState, marketCallbacks, this.simTimeSec);
+      renderShopTab(this.bodyEl, this.playerState, this.stationState, marketCallbacks, this.simTimeSec, (bpId) => {
+        this.workshopView.focusBlueprint(bpId);
+        this.activeTab = 'workshop';
+        this.render();
+      });
     } else if (this.activeTab === 'tavern') {
       renderTavernTab(this.bodyEl, this.playerState, this.stationState, marketCallbacks);
     } else if (this.activeTab === 'bounty') {

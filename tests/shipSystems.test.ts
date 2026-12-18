@@ -9,10 +9,15 @@ import {
 } from '../src/core/shipGrid';
 import {
   absorbDamageWithShield,
+  addWeaponHeat,
   calculateRamDamage,
+  computeWeaponShotHeat,
+  createHeatState,
   createShieldState,
+  syncHeatWithStats,
   syncShieldWithStats,
   tickAutoRepair,
+  tickHeatCooling,
   tickShieldRecharge,
 } from '../src/core/shipSystems';
 import { deserializeGameState, serializeGameState } from '../src/core/storage';
@@ -220,5 +225,29 @@ describe('shipSystems (Phase 3-A modules)', () => {
     expect(loadedPhase3).not.toBeNull();
     expect(loadedPhase3!.playerState.shipCells).toHaveLength(11);
     expect(loadedPhase3!.playerState.moduleWarehouse.weapon_railgun).toBe(1);
+  });
+
+  it('tracks weapon heat scaling, overheat lockout, and cooling recovery', () => {
+    expect(computeWeaponShotHeat('weapon_pulse', 4)).toBe(5);
+    expect(computeWeaponShotHeat('weapon_pulse', 10)).toBeGreaterThan(computeWeaponShotHeat('weapon_pulse', 4) * 1.9);
+
+    const stats = calculateShipStats(createShipFromBlueprint('player_starter'));
+    let heat = syncHeatWithStats(createHeatState(stats), stats);
+    expect(heat.overheated).toBe(false);
+
+    const res = addWeaponHeat(heat, heat.max);
+    heat = res.nextState;
+    expect(res.triggeredOverheat).toBe(true);
+    expect(heat.overheated).toBe(true);
+
+    // 冷却但尚未降到 35% 以下时仍处于过热锁定
+    heat = tickHeatCooling(heat, 1.0, 1);
+    expect(heat.current).toBeGreaterThan(heat.max * 0.35);
+    expect(heat.overheated).toBe(true);
+
+    // 继续冷却至 <= 35% 自动解除过热
+    heat = tickHeatCooling(heat, 4.0, 1);
+    expect(heat.current).toBeLessThanOrEqual(heat.max * 0.35);
+    expect(heat.overheated).toBe(false);
   });
 });
