@@ -7,7 +7,7 @@ import {
 import { normalizeDiplomacyMatrix } from '../core/diplomacy';
 import { getFactions, getUsedCargoVolume } from '../core/economy';
 import { eventBus } from '../core/eventBus';
-import { PLAYER_BASE_COLOR, PLAYER_BASE_FACTION_ID, applyFreeBaseRepair, clonePlayerBase } from '../core/playerBase';
+import { PLAYER_BASE_COLOR, PLAYER_BASE_FACTION_ID, applyFreeBaseRepair, clonePlayerBase, repairHangarShips } from '../core/playerBase';
 import { calculateShipStats } from '../core/shipGrid';
 import { getMaxWingmenForPlayer } from '../core/tavern';
 import type { DiplomacyRelation, DockKind, PlayerBaseState, PlayerState, StationState } from '../core/types';
@@ -192,10 +192,12 @@ export class DockModal {
     this.repairTimer = window.setInterval(() => {
       if (!this.playerState || !this.playerBaseState?.claimed) return;
       const res = applyFreeBaseRepair(this.playerState, 0.5);
-      if (res.repaired) {
+      const hRes = repairHangarShips(this.playerBaseState, 0.5);
+      if (res.repaired || hRes.repaired) {
         this.playerState = res.playerState;
+        this.playerBaseState = hRes.baseState;
         eventBus.emit('base:state-sync', { playerBase: this.playerBaseState, playerState: this.playerState });
-        if (this.activeTab === 'workshop') this.render();
+        if (this.activeTab === 'workshop' || this.activeTab === 'base') this.render();
       }
     }, 500);
   }
@@ -240,7 +242,7 @@ export class DockModal {
     const usedCargo = getUsedCargoVolume(this.playerState.cargo);
     const warehouseTotal = Object.values(this.playerState.moduleWarehouse).reduce((a, b) => a + b, 0);
     const wingmenTotal = this.playerState.wingmen?.length ?? 0;
-    const maxWingmen = getMaxWingmenForPlayer(this.playerState);
+    const maxWingmen = getMaxWingmenForPlayer(this.playerState, this.playerBaseState);
     const hullTier = resolvePlayerHullTier(this.playerState);
     this.summaryEl.textContent = `T${hullTier} · 金币 ${this.playerState.credits} CR · 货舱 ${usedCargo}/${stats.cargoCapacity} · 仓库 ${warehouseTotal} · 僚机 ${wingmenTotal}/${maxWingmen}`;
 
@@ -281,6 +283,10 @@ export class DockModal {
           this.render();
         },
         onError: (msg) => eventBus.emit('ui:toast', { message: msg, level: 'warning' }),
+        onOpenWorkshop: () => {
+          this.activeTab = 'workshop';
+          this.render();
+        },
       });
     } else if (this.activeTab === 'market') {
       renderMarketTab(this.bodyEl, this.playerState, this.stationState, marketCallbacks, this.simTimeSec);
@@ -291,7 +297,7 @@ export class DockModal {
         this.render();
       });
     } else if (this.activeTab === 'tavern') {
-      renderTavernTab(this.bodyEl, this.playerState, this.stationState, marketCallbacks);
+      renderTavernTab(this.bodyEl, this.playerState, this.stationState, marketCallbacks, this.playerBaseState);
     } else if (this.activeTab === 'bounty') {
       renderBountyTab(this.bodyEl, this.playerState, this.stationState, this.knownStations, this.simTimeSec, marketCallbacks);
     } else if (this.activeTab === 'diplomacy') {

@@ -4,17 +4,23 @@ import {
   BASE_CONVOY_PAYOUT_BY_LEVEL,
   BASE_MAX_LEVEL,
   BASE_UPGRADE_COSTS,
+  MAX_HANGAR_PARKED_SHIPS,
+  NEW_SHIP_CHASSIS_COST,
   claimPlayerBase,
+  commissionHangarShip,
   depositCargoToBase,
   depositModuleToBase,
+  renameHangarShip,
   renamePlayerBase,
+  scrapHangarShip,
+  swapActiveShipWithHangar,
   toggleBaseAutoConvoy,
   upgradePlayerBase,
   withdrawCargoFromBase,
   withdrawModuleFromBase,
 } from '../core/playerBase';
 import { calculateShipStats, getModuleDef } from '../core/shipGrid';
-import type { PlayerBaseState, PlayerState } from '../core/types';
+import type { BlueprintCell, PlayerBaseState, PlayerState } from '../core/types';
 
 export interface BaseConsoleCallbacks {
   onMutated: (
@@ -23,6 +29,24 @@ export interface BaseConsoleCallbacks {
     toast: { message: string; level: 'info' | 'success' | 'warning' },
   ) => void;
   onError: (message: string) => void;
+  onOpenWorkshop?: () => void;
+}
+
+function renderHangarPreview(cells: readonly BlueprintCell[]): string {
+  let maxCoord = 2;
+  for (const c of cells) maxCoord = Math.max(maxCoord, Math.abs(c.gx), Math.abs(c.gy));
+  const r = Math.min(5, Math.max(2, maxCoord));
+  const size = r * 2 + 1;
+  const map = new Map(cells.map((c) => [`${c.gx},${c.gy}`, c.moduleId]));
+  const out: string[] = [];
+  for (let gy = -r; gy <= r; gy++) {
+    for (let gx = -r; gx <= r; gx++) {
+      const mod = map.get(`${gx},${gy}`);
+      const cls = !mod ? '' : gx === 0 && gy === 0 ? 'is-core' : mod.startsWith('weapon_') ? 'is-weapon' : mod === 'thruster_ion' ? 'is-thruster' : 'is-hull';
+      out.push(`<span class="bp-shop-cell ${cls}"></span>`);
+    }
+  }
+  return `<div class="bp-shop-mini-grid" style="--bp-size:${size}">${out.join('')}</div>`;
 }
 
 export function renderBaseConsoleTab(
@@ -85,7 +109,7 @@ export function renderBaseConsoleTab(
       ${nextCost ? `<button type="button" class="action-btn" data-act="upgrade" ${player.credits < nextCost ? 'disabled' : ''}>升级 Lv.${base.level + 1} (-${nextCost} CR)</button>` : '<span class="trend-badge is-flat">已满级</span>'}
       <button type="button" class="action-btn" data-act="toggleConvoy">${base.autoConvoyEnabled ? '⏸ 暂停自有商队' : '▶ 派遣自有商队'}</button>
     </div>
-    <div class="market-desc">商队状态：${convoyInfo} · 当前每趟分红 ${payout} CR</div>
+    <div class="market-desc">商队状态：${convoyInfo} · 当前每趟分红 ${payout} CR · 指挥中心僚机上限 +${base.level}（与驾驶船体大小解耦）</div>
   `;
   ops.querySelector('[data-act="rename"]')?.addEventListener('click', () => {
     const val = ops.querySelector<HTMLInputElement>('[data-field="rename"]')?.value ?? '';
@@ -103,7 +127,94 @@ export function renderBaseConsoleTab(
   });
   wrap.appendChild(ops);
 
-  const cargoCap = calculateShipStats(player.shipCells).cargoCapacity;
+  const activeStats = calculateShipStats(player.shipCells);
+  const parkedShips = base.hangarShips ?? [];
+  const hangarHeader = document.createElement('div');
+  hangarHeader.className = 'bp-shop-head';
+  hangarHeader.style.marginTop = '12px';
+  hangarHeader.innerHTML = `
+    <strong style="color:#38bdf8;">🚀 母港机库 · 多船停泊与换乘（现役 1 + 停泊 ${parkedShips.length}/${MAX_HANGAR_PARKED_SHIPS} · 总上限 5 艘）</strong>
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+      <span>当前座驾：${player.shipCells.length} 格 · 货舱 ${activeStats.cargoCapacity} · 极速 ${activeStats.maxSpeed ?? 480}</span>
+      <button type="button" class="action-btn" data-act="commissionShip" ${parkedShips.length >= MAX_HANGAR_PARKED_SHIPS || player.credits < NEW_SHIP_CHASSIS_COST ? 'disabled' : ''}>
+        + 购置新船骨架 (-${NEW_SHIP_CHASSIS_COST} CR)
+      </button>
+    </div>
+  `;
+  hangarHeader.querySelector('[data-act="commissionShip"]')?.addEventListener('click', () => {
+    const res = commissionHangarShip(player, base);
+    if (!res.success || !res.ship) {
+      return callbacks.onError(res.reason === 'hangar_full' ? `母港机库已满（最多停泊 ${MAX_HANGAR_PARKED_SHIPS} 艘）` : `金币不足 ${NEW_SHIP_CHASSIS_COST} CR`);
+    }
+    callbacks.onMutated(res.playerState, res.baseState, {
+      message: `已购置【${res.ship.name}】停入机库！点击“换乘此舰”即可去工坊拼装或套用制式蓝图`,
+      level: 'success',
+    });
+  });
+  wrap.appendChild(hangarHeader);
+
+  if (parkedShips.length === 0) {
+    const emptyHangar = document.createElement('div');
+    emptyHangar.className = 'market-desc';
+    emptyHangar.textContent = '机库暂无备用舰船。购置新船骨架后，可保留当前战舰并单独打造商船、高速猎手或主力舰。';
+    wrap.appendChild(emptyHangar);
+  } else {
+    const hangarGrid = document.createElement('div');
+    hangarGrid.className = 'bp-shop-grid';
+    for (const ship of parkedShips) {
+      const sStats = calculateShipStats(ship.cells);
+      const core = ship.cells.find((c) => c.gx === 0 && c.gy === 0);
+      const coreMax = core ? (getModuleDef(core.moduleId)?.maxHp ?? 100) : 100;
+      const card = document.createElement('div');
+      card.className = 'bp-shop-card';
+      card.innerHTML = `
+        <div class="bp-shop-top">
+          ${renderHangarPreview(ship.cells)}
+          <div class="bp-shop-meta">
+            <div class="bp-shop-title">
+              <strong>${ship.name}</strong>
+              <span class="bp-shop-role">${ship.cells.length} 格</span>
+              <span class="bp-shop-tier">核心 ${core?.hp ?? 0}/${coreMax}</span>
+            </div>
+            <div class="shop-card-desc">质量 ${sStats.totalMass}t · 货舱 ${sStats.cargoCapacity} · 武器 ${sStats.weaponCells.length} 门 · 极速 ${sStats.maxSpeed ?? 480}</div>
+          </div>
+        </div>
+        <div class="hangar-card-actions">
+          <input type="text" class="hangar-rename-input" value="${ship.name}" maxlength="20" aria-label="舰船名称" />
+          <button type="button" class="action-btn" data-hact="rename">改名</button>
+          <button type="button" class="action-btn is-bp-owned" data-hact="swap">换乘此舰</button>
+          <button type="button" class="action-btn is-sell" data-hact="scrap">拆解</button>
+        </div>
+      `;
+      card.querySelector('[data-hact="rename"]')?.addEventListener('click', () => {
+        const val = card.querySelector<HTMLInputElement>('.hangar-rename-input')?.value ?? '';
+        const nextBase = renameHangarShip(base, ship.id, val);
+        callbacks.onMutated(player, nextBase, { message: `机库舰船已更名为【${val.trim() || ship.name}】`, level: 'info' });
+      });
+      card.querySelector('[data-hact="swap"]')?.addEventListener('click', () => {
+        const res = swapActiveShipWithHangar(player, base, ship.id);
+        if (!res.success) return callbacks.onError('换乘失败，未找到该备用船');
+        const msg =
+          res.offloadedUnits > 0
+            ? `已换乘【${ship.name}】！超出新船容量的 ${res.offloadedUnits} 单位货物已自动转存母港仓库`
+            : `已换乘【${ship.name}】！原座驾已停入母港机库`;
+        callbacks.onMutated(res.playerState, res.baseState, { message: msg, level: 'success' });
+        callbacks.onOpenWorkshop?.();
+      });
+      card.querySelector('[data-hact="scrap"]')?.addEventListener('click', () => {
+        const res = scrapHangarShip(player, base, ship.id);
+        if (!res.success) return;
+        callbacks.onMutated(res.playerState, res.baseState, {
+          message: `已拆解【${ship.name}】，${res.returnedCount} 个非核心模块已退回仓库`,
+          level: 'info',
+        });
+      });
+      hangarGrid.appendChild(card);
+    }
+    wrap.appendChild(hangarGrid);
+  }
+
+  const cargoCap = activeStats.cargoCapacity;
   const cargoHeader = document.createElement('h3');
   cargoHeader.style.cssText = 'margin:10px 0 4px;font-size:13px;color:#5eead4;';
   cargoHeader.textContent = '私人免费仓库 · 商品存取';

@@ -420,7 +420,7 @@ body {
 
 .dock-prompt {
   position: absolute;
-  bottom: 62px;
+  bottom: 94px;
   left: 50%;
   transform: translateX(-50%);
   display: none;

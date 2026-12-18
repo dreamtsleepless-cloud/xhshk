@@ -1,5 +1,5 @@
 import { createShipFromBlueprint, getModuleDef } from './shipGrid';
-import type { HireCandidate, PlayerState, StationState, WingmanPersonality, WingmanState } from './types';
+import type { HireCandidate, PlayerBaseState, PlayerState, StationState, WingmanPersonality, WingmanState } from './types';
 import { calculateRepairQuote, getWingmanLimitForTier, resolvePlayerHullTier, type RepairQuote } from './workshop';
 
 export const MAX_WINGMEN = 3;
@@ -64,11 +64,13 @@ function clonePlayer(player: PlayerState): PlayerState {
   };
 }
 
-export function getMaxWingmenForPlayer(player: PlayerState): number {
-  if (player.hullTier !== undefined) {
-    return getWingmanLimitForTier(resolvePlayerHullTier(player));
-  }
-  return MAX_WINGMEN;
+export function getMaxWingmenForPlayer(
+  player: PlayerState,
+  playerBase?: Pick<PlayerBaseState, 'claimed' | 'level'> | null,
+): number {
+  const baseCap = player.hullTier !== undefined ? getWingmanLimitForTier(resolvePlayerHullTier(player)) : MAX_WINGMEN;
+  const baseBonus = playerBase?.claimed ? Math.max(0, playerBase.level) : 0;
+  return Math.min(6, baseCap + baseBonus);
 }
 
 function cloneStation(station: StationState): StationState {
@@ -131,7 +133,12 @@ export interface HireResult {
   hired?: WingmanState;
 }
 
-export function hireWingman(player: PlayerState, station: StationState, candidateId: string): HireResult {
+export function hireWingman(
+  player: PlayerState,
+  station: StationState,
+  candidateId: string,
+  playerBase?: Pick<PlayerBaseState, 'claimed' | 'level'> | null,
+): HireResult {
   const normalizedStation = ensureStationHirePool(station);
   const pool = normalizedStation.hirePool ?? [];
   const candIdx = pool.findIndex((c) => c.id === candidateId);
@@ -140,7 +147,7 @@ export function hireWingman(player: PlayerState, station: StationState, candidat
   }
 
   const currentWingmen = player.wingmen ?? [];
-  if (currentWingmen.length >= getMaxWingmenForPlayer(player)) {
+  if (currentWingmen.length >= getMaxWingmenForPlayer(player, playerBase)) {
     return { success: false, reason: 'roster_full', playerState: clonePlayer(player), stationState: normalizedStation };
   }
 

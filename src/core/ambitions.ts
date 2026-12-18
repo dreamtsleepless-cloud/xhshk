@@ -66,6 +66,11 @@ export function computePlayerNetWorth(
   };
   addModules(player.moduleWarehouse);
   addModules(playerBase?.storedModules);
+  for (const hangarShip of playerBase?.hangarShips ?? []) {
+    for (const cell of hangarShip.cells) {
+      total += getModuleDef(cell.moduleId)?.cost ?? 0;
+    }
+  }
 
   total += (player.tradeCharterStationIds?.length ?? 0) * TRADE_CHARTER_COST;
   if (playerBase?.claimed) {

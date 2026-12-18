@@ -613,6 +613,13 @@ export interface PlayerBaseConvoyState {
   hpRatio: number;
 }
 
+export interface HangarShip {
+  id: string;
+  name: string;
+  cells: PlacedModule[];
+  storedAt: number;
+}
+
 export interface PlayerBaseState {
   id: string;
   x: number;
@@ -627,6 +634,7 @@ export interface PlayerBaseState {
   storedCargo: Record<string, number>;
   storedModules: Record<string, number>;
   totalDividendEarned: number;
+  hangarShips?: HangarShip[];
 }
 
 export interface StarMapSnapshot {

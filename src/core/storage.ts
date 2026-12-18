@@ -214,6 +214,21 @@ function isValidPlayerBase(b: unknown): boolean {
       return false;
     }
   }
+  if (b.hangarShips !== undefined) {
+    if (
+      !Array.isArray(b.hangarShips) ||
+      !b.hangarShips.every(
+        (s) =>
+          isRecord(s) &&
+          typeof s.id === 'string' &&
+          typeof s.name === 'string' &&
+          isFiniteNumber(s.storedAt) &&
+          isValidShipCells(s.cells),
+      )
+    ) {
+      return false;
+    }
+  }
   return true;
 }
 

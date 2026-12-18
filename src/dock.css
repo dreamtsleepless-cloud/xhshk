@@ -1080,3 +1080,21 @@
 .bp-shop-tier.is-warn {
   color: #fbbf24;
 }
+
+.hangar-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.hangar-rename-input {
+  flex: 1 1 100px;
+  min-width: 80px;
+  padding: 5px 8px;
+  border-radius: 6px;
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  background: rgba(2, 6, 23, 0.85);
+  color: #f8fafc;
+  font-size: 12px;
+}

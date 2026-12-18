@@ -1,6 +1,6 @@
 import { getCommodityCatalog, getCommodityDef, getUsedCargoVolume } from './economy';
-import { getModuleDef } from './shipGrid';
-import type { PlayerBaseConvoyState, PlayerBaseState, PlayerState, StationState } from './types';
+import { calculateShipStats, getModuleDef } from './shipGrid';
+import type { HangarShip, PlayerBaseConvoyState, PlayerBaseState, PlayerState, StationState } from './types';
 
 export const PLAYER_BASE_ID = 'player_outpost_alpha';
 export const PLAYER_BASE_FACTION_ID = 'player_base';
@@ -8,6 +8,8 @@ export const PLAYER_BASE_COLOR = '#14b8a6';
 export const PLAYER_BASE_COORDS = { x: 1100, y: -2350 } as const;
 export const BASE_CLAIM_COST = 3500;
 export const BASE_MAX_LEVEL = 3;
+export const MAX_HANGAR_PARKED_SHIPS = 4;
+export const NEW_SHIP_CHASSIS_COST = 400;
 export const BASE_UPGRADE_COSTS: Readonly<Record<number, number>> = { 2: 2800, 3: 5200 };
 export const BASE_CONVOY_COOLDOWN_BY_LEVEL: Readonly<Record<number, number>> = { 1: 30, 2: 22, 3: 15 };
 export const BASE_CONVOY_PAYOUT_BY_LEVEL: Readonly<Record<number, number>> = { 1: 480, 2: 860, 3: 1380 };
@@ -42,6 +44,14 @@ export function clonePlayerBase(base: PlayerBaseState): PlayerBaseState {
     storedCargo: { ...base.storedCargo },
     storedModules: { ...base.storedModules },
     activeConvoy: base.activeConvoy ? { ...base.activeConvoy } : null,
+    ...(base.hangarShips
+      ? {
+          hangarShips: base.hangarShips.map((s) => ({
+            ...s,
+            cells: s.cells.map((c) => ({ ...c })),
+          })),
+        }
+      : {}),
   };
 }
 
@@ -198,6 +208,151 @@ export function applyFreeBaseRepair(player: PlayerState, dtSec: number): { repai
     next.wingmen = next.wingmen.map((w) => ({ ...w, shipCells: repairCells(w.shipCells) }));
   }
   return { repaired, playerState: next };
+}
+
+export function repairHangarShips(
+  base: PlayerBaseState,
+  dtSec: number,
+): { repaired: boolean; baseState: PlayerBaseState } {
+  if (dtSec <= 0 || !base.hangarShips || base.hangarShips.length === 0) {
+    return { repaired: false, baseState: clonePlayerBase(base) };
+  }
+  const heal = Math.max(1, Math.round(18 * dtSec));
+  let repaired = false;
+  const nextBase = clonePlayerBase(base);
+  nextBase.hangarShips = (nextBase.hangarShips ?? []).map((ship) => ({
+    ...ship,
+    cells: ship.cells.map((cell) => {
+      const maxHp = getModuleDef(cell.moduleId)?.maxHp;
+      if (maxHp && cell.hp < maxHp) {
+        repaired = true;
+        return { ...cell, hp: Math.min(maxHp, cell.hp + heal) };
+      }
+      return { ...cell };
+    }),
+  }));
+  return { repaired, baseState: nextBase };
+}
+
+export function commissionHangarShip(
+  player: PlayerState,
+  base: PlayerBaseState,
+  customName?: string,
+  now = Date.now(),
+): {
+  success: boolean;
+  reason?: 'not_claimed' | 'hangar_full' | 'insufficient_credits';
+  ship?: HangarShip;
+  playerState: PlayerState;
+  baseState: PlayerBaseState;
+} {
+  if (!base.claimed) {
+    return { success: false, reason: 'not_claimed', playerState: clonePlayer(player), baseState: clonePlayerBase(base) };
+  }
+  const current = base.hangarShips ?? [];
+  if (current.length >= MAX_HANGAR_PARKED_SHIPS) {
+    return { success: false, reason: 'hangar_full', playerState: clonePlayer(player), baseState: clonePlayerBase(base) };
+  }
+  if (player.credits < NEW_SHIP_CHASSIS_COST) {
+    return { success: false, reason: 'insufficient_credits', playerState: clonePlayer(player), baseState: clonePlayerBase(base) };
+  }
+
+  const nextPlayer = clonePlayer(player);
+  nextPlayer.credits -= NEW_SHIP_CHASSIS_COST;
+  const nextBase = clonePlayerBase(base);
+  const seq = current.length + 1;
+  const coreDef = getModuleDef('core_mk1');
+  const ship: HangarShip = {
+    id: `hangar_${now.toString(36)}_${seq}`,
+    name: customName?.trim().slice(0, 20) || `备用舰 #${seq}`,
+    cells: [{ gx: 0, gy: 0, moduleId: 'core_mk1', hp: coreDef?.maxHp ?? 100 }],
+    storedAt: now,
+  };
+  nextBase.hangarShips = [...current, ship];
+  return { success: true, ship, playerState: nextPlayer, baseState: nextBase };
+}
+
+export function swapActiveShipWithHangar(
+  player: PlayerState,
+  base: PlayerBaseState,
+  hangarShipId: string,
+  activeShipName?: string,
+  now = Date.now(),
+): {
+  success: boolean;
+  reason?: 'not_claimed' | 'not_found';
+  offloadedUnits: number;
+  offloadedCargo: Record<string, number>;
+  playerState: PlayerState;
+  baseState: PlayerBaseState;
+} {
+  if (!base.claimed) {
+    return { success: false, reason: 'not_claimed', offloadedUnits: 0, offloadedCargo: {}, playerState: clonePlayer(player), baseState: clonePlayerBase(base) };
+  }
+  const list = base.hangarShips ?? [];
+  const idx = list.findIndex((s) => s.id === hangarShipId);
+  if (idx === -1) {
+    return { success: false, reason: 'not_found', offloadedUnits: 0, offloadedCargo: {}, playerState: clonePlayer(player), baseState: clonePlayerBase(base) };
+  }
+
+  const chosen = list[idx];
+  const nextPlayer = clonePlayer(player);
+  const nextBase = clonePlayerBase(base);
+  const parkedShip: HangarShip = {
+    id: `hangar_${now.toString(36)}_${idx + 1}`,
+    name: activeShipName?.trim().slice(0, 20) || `停泊舰 #${idx + 1}`,
+    cells: nextPlayer.shipCells.map((c) => ({ ...c })),
+    storedAt: now,
+  };
+  nextPlayer.shipCells = chosen.cells.map((c) => ({ ...c }));
+  nextBase.hangarShips = list.map((s, i) => (i === idx ? parkedShip : { ...s, cells: s.cells.map((c) => ({ ...c })) }));
+
+  const nextCap = calculateShipStats(nextPlayer.shipCells).cargoCapacity;
+  const catalog = getCommodityCatalog();
+  const offloadedCargo: Record<string, number> = {};
+  let offloadedUnits = 0;
+
+  while (getUsedCargoVolume(nextPlayer.cargo, catalog) > nextCap) {
+    const firstKey = Object.keys(nextPlayer.cargo).find((k) => (nextPlayer.cargo[k] ?? 0) > 0);
+    if (!firstKey) break;
+    nextPlayer.cargo[firstKey] -= 1;
+    if (nextPlayer.cargo[firstKey] <= 0) delete nextPlayer.cargo[firstKey];
+    nextBase.storedCargo[firstKey] = (nextBase.storedCargo[firstKey] ?? 0) + 1;
+    offloadedCargo[firstKey] = (offloadedCargo[firstKey] ?? 0) + 1;
+    offloadedUnits += 1;
+  }
+
+  return { success: true, offloadedUnits, offloadedCargo, playerState: nextPlayer, baseState: nextBase };
+}
+
+export function renameHangarShip(base: PlayerBaseState, hangarShipId: string, nextName: string): PlayerBaseState {
+  const trimmed = nextName.trim().slice(0, 20);
+  const next = clonePlayerBase(base);
+  if (!trimmed || !next.hangarShips) return next;
+  next.hangarShips = next.hangarShips.map((s) => (s.id === hangarShipId ? { ...s, name: trimmed } : s));
+  return next;
+}
+
+export function scrapHangarShip(
+  player: PlayerState,
+  base: PlayerBaseState,
+  hangarShipId: string,
+): { success: boolean; returnedCount: number; playerState: PlayerState; baseState: PlayerBaseState } {
+  const list = base.hangarShips ?? [];
+  const target = list.find((s) => s.id === hangarShipId);
+  if (!target) {
+    return { success: false, returnedCount: 0, playerState: clonePlayer(player), baseState: clonePlayerBase(base) };
+  }
+  const nextPlayer = clonePlayer(player);
+  const nextBase = clonePlayerBase(base);
+  let returnedCount = 0;
+  for (const cell of target.cells) {
+    if (cell.gx === 0 && cell.gy === 0) continue;
+    nextPlayer.moduleWarehouse[cell.moduleId] = (nextPlayer.moduleWarehouse[cell.moduleId] ?? 0) + 1;
+    returnedCount += 1;
+  }
+  nextBase.hangarShips = list.filter((s) => s.id !== hangarShipId).map((s) => ({ ...s, cells: s.cells.map((c) => ({ ...c })) }));
+  return { success: true, returnedCount, playerState: nextPlayer, baseState: nextBase };
 }
 
 export type BaseTickEvent =

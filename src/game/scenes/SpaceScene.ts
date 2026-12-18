@@ -404,7 +404,9 @@ export class SpaceScene extends Phaser.Scene {
       eventBus.emit('dock:open', {
         stationId: dockCandidate.station.id, stationState: dockCandidate.station,
         playerState: this.playerState, simTimeSec: this.fleetDirector.getSimTimeSec(),
-        dockKind: dockCandidate.dockKind, playerBase: dockCandidate.playerBase, poiId: dockCandidate.hint.poiId,
+        dockKind: dockCandidate.dockKind,
+        playerBase: dockCandidate.playerBase ?? this.playerBaseDirector.getBaseState(),
+        poiId: dockCandidate.hint.poiId,
       });
     }
 

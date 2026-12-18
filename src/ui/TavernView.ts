@@ -8,7 +8,7 @@ import {
   hireWingman,
   repairWingman,
 } from '../core/tavern';
-import type { PlayerState, StationState, WingmanPersonality } from '../core/types';
+import type { PlayerBaseState, PlayerState, StationState, WingmanPersonality } from '../core/types';
 import { resolvePlayerHullTier } from '../core/workshop';
 import type { MarketSyncCallbacks } from './MarketView';
 
@@ -23,10 +23,11 @@ export function renderTavernTab(
   player: PlayerState,
   station: StationState,
   callbacks: MarketSyncCallbacks,
+  playerBase?: PlayerBaseState | null,
 ): void {
   const normalizedStation = ensureStationHirePool(station);
   const wingmen = player.wingmen ?? [];
-  const maxWingmen = getMaxWingmenForPlayer(player);
+  const maxWingmen = getMaxWingmenForPlayer(player, playerBase);
   const hullTier = resolvePlayerHullTier(player);
   const pool = normalizedStation.hirePool ?? [];
   const blueprints = new Map(getBlueprintCatalog().map((b) => [b.id, b.name]));
@@ -36,7 +37,8 @@ export function renderTavernTab(
 
   const rosterTitle = document.createElement('h3');
   rosterTitle.style.cssText = 'margin:0 0 6px;font-size:13px;color:#38bdf8;';
-  rosterTitle.textContent = `现役僚机编队 (${wingmen.length} / ${maxWingmen})${hullTier < 4 ? ' · 在主城/母港工坊升级船体可扩容僚机上限' : ''}`;
+  const baseBonusNote = playerBase?.claimed ? `（含母港指挥加成 +${playerBase.level}）` : ' · 占领并升级私人母港或升级船坞执照可继续扩容';
+  rosterTitle.textContent = `现役僚机编队 (${wingmen.length} / ${maxWingmen}) · 执照 T${hullTier}${baseBonusNote} · 与当前驾驶船体大小无关`;
   wrap.appendChild(rosterTitle);
 
   if (wingmen.length === 0) {
@@ -111,9 +113,9 @@ export function renderTavernTab(
         </div>
       `;
       row.querySelector('[data-act="hire"]')?.addEventListener('click', () => {
-        const res = hireWingman(player, normalizedStation, cand.id);
+        const res = hireWingman(player, normalizedStation, cand.id, playerBase);
         if (!res.success) {
-          const msg = res.reason === 'roster_full' ? `当前船体仅支持最多 ${maxWingmen} 架僚机` : '金币不足，无法雇佣';
+          const msg = res.reason === 'roster_full' ? `当前指挥编制仅支持最多 ${maxWingmen} 架僚机` : '金币不足，无法雇佣';
           return callbacks.onError(msg);
         }
         if (res.hired) eventBus.emit('wingman:hired', { wingmanId: res.hired.id });
