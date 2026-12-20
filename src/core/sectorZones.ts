@@ -1,12 +1,19 @@
 import type { AirspaceStatus, RiskRing, StationRole, StationState } from './types';
 
 export const STATION_SAFE_ZONE_RADIUS = 900;
-export const DEFAULT_STATION_TURRET_RANGE = 450;
+export const DEFAULT_STATION_TURRET_RANGE = 560;
 export const STATION_TURRET_RANGE_BY_ROLE: Readonly<Record<StationRole, number>> = {
-  capital: 480,
-  outpost: 450,
-  industry: 380,
+  capital: 620,
+  outpost: 580,
+  industry: 480,
 };
+export const DEFAULT_STATION_COUNTER_FIRE_RANGE = 1100;
+export const STATION_COUNTER_FIRE_RANGE_BY_ROLE: Readonly<Record<StationRole, number>> = {
+  capital: 1180,
+  outpost: 1120,
+  industry: 1020,
+};
+export const STATION_DEFENSE_WAVE_THRESHOLDS = [0.8, 0.45] as const;
 export const PIRATE_MIN_STATION_SPAWN_DIST = 1200;
 export const INNER_RING_RADIUS = 1900;
 export const MID_RING_RADIUS = 3400;
@@ -15,6 +22,40 @@ export const OUTER_RING_GUIDE_RADIUS = 4600;
 export function getStationTurretRange(station?: Pick<StationState, 'stationType'>): number {
   const role = station?.stationType;
   return role ? (STATION_TURRET_RANGE_BY_ROLE[role] ?? DEFAULT_STATION_TURRET_RANGE) : DEFAULT_STATION_TURRET_RANGE;
+}
+
+export function getStationCounterFireRange(station?: Pick<StationState, 'stationType'>): number {
+  const role = station?.stationType;
+  return role
+    ? (STATION_COUNTER_FIRE_RANGE_BY_ROLE[role] ?? DEFAULT_STATION_COUNTER_FIRE_RANGE)
+    : DEFAULT_STATION_COUNTER_FIRE_RANGE;
+}
+
+export interface StationDefenseWaveResult {
+  shouldSpawn: boolean;
+  waveIndex: number;
+  shipCount: number;
+  thresholdRatio: number;
+}
+
+export function evaluateStationDefenseWave(
+  prevGarrison: number,
+  nextGarrison: number,
+  maxGarrison: number,
+  triggeredWaves: ReadonlySet<number>,
+): StationDefenseWaveResult {
+  if (maxGarrison <= 0 || nextGarrison <= 0) {
+    return { shouldSpawn: false, waveIndex: -1, shipCount: 0, thresholdRatio: 0 };
+  }
+  const nextRatio = nextGarrison / maxGarrison;
+  const prevRatio = prevGarrison / maxGarrison;
+  if (!triggeredWaves.has(0) && nextRatio <= STATION_DEFENSE_WAVE_THRESHOLDS[0] && (prevRatio > STATION_DEFENSE_WAVE_THRESHOLDS[0] || nextGarrison < prevGarrison)) {
+    return { shouldSpawn: true, waveIndex: 0, shipCount: 2, thresholdRatio: STATION_DEFENSE_WAVE_THRESHOLDS[0] };
+  }
+  if (!triggeredWaves.has(1) && nextRatio <= STATION_DEFENSE_WAVE_THRESHOLDS[1] && (prevRatio > STATION_DEFENSE_WAVE_THRESHOLDS[1] || nextGarrison < prevGarrison)) {
+    return { shouldSpawn: true, waveIndex: 1, shipCount: 3, thresholdRatio: STATION_DEFENSE_WAVE_THRESHOLDS[1] };
+  }
+  return { shouldSpawn: false, waveIndex: -1, shipCount: 0, thresholdRatio: 0 };
 }
 
 export interface ZonePirateSpawnConfig {

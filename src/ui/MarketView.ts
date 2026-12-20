@@ -172,7 +172,7 @@ function renderStandardMiniPreview(bp: StandardBlueprintDef): string {
   for (let gy = -r; gy <= r; gy++) {
     for (let gx = -r; gx <= r; gx++) {
       const mod = map.get(`${gx},${gy}`);
-      const cls = !mod ? '' : gx === 0 && gy === 0 ? 'is-core' : mod.startsWith('weapon_') ? 'is-weapon' : mod === 'thruster_ion' ? 'is-thruster' : 'is-hull';
+      const cls = !mod ? '' : gx === 0 && gy === 0 ? 'is-core' : mod.startsWith('weapon_') ? 'is-weapon' : mod.startsWith('thruster_') ? 'is-thruster' : 'is-hull';
       out.push(`<span class="bp-shop-cell ${cls}"></span>`);
     }
   }

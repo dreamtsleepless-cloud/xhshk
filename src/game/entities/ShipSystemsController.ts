@@ -3,6 +3,7 @@ import { getPowerEfficiency } from '../../core/shipGrid';
 import {
   absorbDamageWithShield,
   addWeaponHeat,
+  applyOverloadShield,
   createHeatState,
   createShieldState,
   syncHeatWithStats,
@@ -13,7 +14,7 @@ import {
   type HeatState,
   type ShieldState,
 } from '../../core/shipSystems';
-import type { PlacedModule, ShipStats } from '../../core/types';
+import type { HullTier, PlacedModule, ShipStats } from '../../core/types';
 import { ASSET_KEYS } from '../ProceduralAssets';
 import { computeCornerMask } from '../visuals/ModuleTextureBaker';
 
@@ -23,6 +24,7 @@ export interface ShipSystemsHost {
   getBoundingRadius(): number;
   getCells(): PlacedModule[];
   getStats(): ShipStats;
+  getHullTier?(): HullTier;
   isDestroyed(): boolean;
   applyRepairedCells(nextCells: readonly PlacedModule[]): void;
   setAlpha(value?: number): unknown;
@@ -142,6 +144,12 @@ export class ShipSystemsController {
     return this.invulnRemainingSec > 0;
   }
 
+  activateOverloadShield(bonusShield: number): void {
+    this.shield = applyOverloadShield(this.shield, bonusShield);
+    this.shieldFlashAlpha = 1;
+    this.shieldBounce = 0.2;
+  }
+
   absorbDamage(damage: number): { absorbed: number; overflow: number } {
     const prev = this.shield.current;
     const res = absorbDamageWithShield(this.shield, damage);
@@ -192,13 +200,13 @@ export class ShipSystemsController {
     const stats = host.getStats();
     const efficiency = getPowerEfficiency(stats.powerBalance);
 
-    if (this.shield.max > 0) {
+    if (this.shield.max > 0 || (this.shield.overload ?? 0) > 0) {
       this.shield = tickShieldRecharge(this.shield, dtSec * shieldRechargeScale, efficiency);
     }
     this.heat = tickHeatCooling(this.heat, dtSec, efficiency);
 
     if (stats.repairPerTick > 0) {
-      const rep = tickAutoRepair(host.getCells(), this.repairAccSec, dtSec, stats);
+      const rep = tickAutoRepair(host.getCells(), this.repairAccSec, dtSec, stats, undefined, host.getHullTier?.());
       this.repairAccSec = rep.nextAccumulatorSec;
       if (rep.repaired) {
         host.applyRepairedCells(rep.nextCells);
@@ -223,17 +231,19 @@ export class ShipSystemsController {
       this.graphics.strokeCircle(host.x, host.y, radius + 4);
     }
 
-    if (this.shield.max > 0 && (this.shield.current > 0 || this.shieldFlashAlpha > 0.02)) {
-      const ratio = this.shield.max > 0 ? this.shield.current / this.shield.max : 0;
+    const overloadActive = (this.shield.overload ?? 0) > 0;
+    const totalShield = this.shield.current + (this.shield.overload ?? 0);
+    if ((this.shield.max > 0 || overloadActive) && (totalShield > 0 || this.shieldFlashAlpha > 0.02)) {
+      const ratio = this.shield.max > 0 ? Math.min(1, totalShield / this.shield.max) : 1;
       const baseScale = (radius * 2) / 219;
       const scale = baseScale * (1 + this.shieldBounce);
-      const alpha = Math.min(1, 0.34 + ratio * 0.32 + this.shieldFlashAlpha * 0.45);
+      const alpha = Math.min(1, (overloadActive ? 0.5 : 0.34) + ratio * 0.32 + this.shieldFlashAlpha * 0.45);
       this.shieldImage
         .setVisible(true)
         .setPosition(host.x, host.y)
         .setScale(scale)
         .setAlpha(alpha)
-        .setTint(this.shieldFlashAlpha > 0.25 ? 0xe0f2fe : 0xffffff);
+        .setTint(this.shieldFlashAlpha > 0.25 ? 0xe0f2fe : overloadActive ? 0xf472b6 : 0xffffff);
       this.shieldHighlightImage
         .setVisible(true)
         .setPosition(host.x - radius * 0.14, host.y - radius * 0.16)
@@ -251,7 +261,10 @@ export class ShipSystemsController {
   }
 
   getShield(): { current: number; max: number } {
-    return { current: Math.round(this.shield.current), max: Math.round(this.shield.max) };
+    return {
+      current: Math.round(this.shield.current + (this.shield.overload ?? 0)),
+      max: Math.round(this.shield.max),
+    };
   }
 
   destroy(): void {

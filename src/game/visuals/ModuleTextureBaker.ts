@@ -280,6 +280,179 @@ function paintComponentTopLayer(
     return;
   }
 
+  if (def.id === 'weapon_pd_turret') {
+    // 360° 全向近防炮塔：环轨转塔底座 + 紧凑双管 + 黄色雷达环
+    ctx.strokeStyle = 'rgba(250, 204, 21, 0.72)';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 17, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.fillStyle = '#1e293b';
+    ctx.beginPath();
+    ctx.arc(cx, cy, 12, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#94a3b8';
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+    drawSteelBevelBar(ctx, cx - 5, 7, 3, 21, '#334155', '#e2e8f0');
+    drawSteelBevelBar(ctx, cx + 2, 7, 3, 21, '#334155', '#e2e8f0');
+    ctx.fillStyle = '#facc15';
+    ctx.beginPath();
+    ctx.arc(cx, cy + 2, 4, 0, Math.PI * 2);
+    ctx.fill();
+    return;
+  }
+
+  if (def.id === 'hull_composite') {
+    // 重型复合装甲：斜切厚钢叠层 + 十字防穿甲衬板
+    drawSteelBevelBar(ctx, PAD + 5, PAD + 5, INNER - 10, INNER - 10, '#0f172a', '#cbd5e1');
+    ctx.fillStyle = '#334155';
+    ctx.fillRect(PAD + 9, PAD + 9, INNER - 18, INNER - 18);
+    ctx.strokeStyle = '#e2e8f0';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(PAD + 9, PAD + 9);
+    ctx.lineTo(PAD + INNER - 9, PAD + INNER - 9);
+    ctx.moveTo(PAD + INNER - 9, PAD + 9);
+    ctx.lineTo(PAD + 9, PAD + INNER - 9);
+    ctx.stroke();
+    ctx.fillStyle = '#94a3b8';
+    ctx.fillRect(cx - 5, cy - 5, 10, 10);
+    return;
+  }
+
+  if (def.id === 'thruster_vector') {
+    // 矢量侧推引擎：主喷管 + 左右侧偏转辅助喷口
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(cx - 14, PAD + 5, 28, 28);
+    drawSteelBevelBar(ctx, cx - 10, PAD + 7, 20, 22, '#334155', '#cbd5e1');
+    drawSteelBevelBar(ctx, PAD + 3, cy - 6, 8, 12, '#1e293b', '#f97316');
+    drawSteelBevelBar(ctx, PAD + INNER - 11, cy - 6, 8, 12, '#1e293b', '#f97316');
+    ctx.fillStyle = '#fb923c';
+    ctx.beginPath();
+    ctx.moveTo(cx - 11, 43);
+    ctx.lineTo(cx + 11, 43);
+    ctx.lineTo(cx + 15, 62);
+    ctx.lineTo(cx - 15, 62);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#fef08a';
+    ctx.fillRect(cx - 7, 56, 14, 4);
+    return;
+  }
+
+  if (def.id === 'gyro_stabilizer') {
+    // 姿态陀螺仪：双交叉环 + 亮青中心动量飞轮
+    ctx.fillStyle = '#090e18';
+    ctx.beginPath();
+    ctx.arc(cx, cy, 15, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#38bdf8';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, 14, 6, 0.55, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = '#7dd3fc';
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, 14, 6, -0.55, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.fillStyle = '#e0f2fe';
+    ctx.beginPath();
+    ctx.arc(cx, cy, 4.5, 0, Math.PI * 2);
+    ctx.fill();
+    return;
+  }
+
+  if (def.id === 'heat_sink') {
+    // 超载散热电容：多排垂直青绿导热鳍片
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(PAD + 7, PAD + 7, INNER - 14, INNER - 14);
+    for (let sx = PAD + 10; sx <= PAD + INNER - 13; sx += 7) {
+      drawSteelBevelBar(ctx, sx, PAD + 9, 4, INNER - 18, '#134e4a', '#2dd4bf');
+    }
+    ctx.fillStyle = '#99f6e4';
+    ctx.fillRect(PAD + 8, cy - 2, INNER - 16, 4);
+    return;
+  }
+
+  if (def.id === 'reactor_fusion') {
+    // 高能聚变堆：六边形重壳 + 高亮翠绿-白热聚变核心
+    ctx.fillStyle = '#090e18';
+    ctx.beginPath();
+    ctx.arc(cx, cy, 16, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#34d399';
+    ctx.lineWidth = 2.4;
+    ctx.stroke();
+    const glow = ctx.createRadialGradient(cx, cy, 1, cx, cy, 13);
+    glow.addColorStop(0, '#ffffff');
+    glow.addColorStop(0.45, '#34d399');
+    glow.addColorStop(1, 'rgba(6, 78, 59, 0)');
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 13, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#1e293b';
+    ctx.fillRect(cx - 12, cy - 1.5, 24, 3);
+    ctx.fillRect(cx - 1.5, cy - 12, 3, 24);
+    ctx.fillStyle = '#a7f3d0';
+    ctx.beginPath();
+    ctx.arc(cx, cy, 3.2, 0, Math.PI * 2);
+    ctx.fill();
+    return;
+  }
+
+  if (def.id === 'shield_array') {
+    // 重型护盾阵列：双层六角偏转线圈
+    ctx.fillStyle = '#082f49';
+    ctx.beginPath();
+    ctx.arc(cx, cy, 16, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#38bdf8';
+    ctx.lineWidth = 2.2;
+    ctx.stroke();
+    ctx.strokeStyle = '#bae6fd';
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 10.5, 0, Math.PI * 2);
+    ctx.stroke();
+    for (let i = 0; i < 4; i++) {
+      const a = (i * Math.PI) / 2;
+      ctx.fillStyle = '#e0f2fe';
+      ctx.fillRect(cx + Math.cos(a) * 12 - 2, cy + Math.sin(a) * 12 - 2, 4, 4);
+    }
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(cx, cy, 4.5, 0, Math.PI * 2);
+    ctx.fill();
+    return;
+  }
+
+  if (def.id === 'core_boss') {
+    // 深渊母舰主核：暗红装甲舰桥 + 猩红脉动核心
+    ctx.fillStyle = '#1e1b2e';
+    ctx.beginPath();
+    ctx.moveTo(cx, 10);
+    ctx.lineTo(cx + 18, 22);
+    ctx.lineTo(cx + 18, 46);
+    ctx.lineTo(cx - 18, 46);
+    ctx.lineTo(cx - 18, 22);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = '#f43f5e';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    const glow = ctx.createRadialGradient(cx, cy + 2, 2, cx, cy + 2, 11);
+    glow.addColorStop(0, '#fff1f2');
+    glow.addColorStop(0.5, '#f43f5e');
+    glow.addColorStop(1, 'rgba(136, 19, 55, 0)');
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(cx, cy + 2, 11, 0, Math.PI * 2);
+    ctx.fill();
+    return;
+  }
+
   switch (def.category) {
     case 'core': {
       // 装甲舰桥 + 深青高光观测窗 + 柔和脉动核心

@@ -53,7 +53,11 @@ export class SalvageManager {
     if (modChance > 0 && Math.random() < modChance) {
       const rarePool = clan?.signatureModules.length
         ? clan.signatureModules
-        : ['ram_prow', 'shield_gen', 'repair_bay', 'drone_bay', 'weapon_railgun', 'weapon_scatter'];
+        : [
+            'ram_prow', 'hull_composite', 'shield_gen', 'shield_array',
+            'repair_bay', 'drone_bay', 'weapon_railgun', 'weapon_scatter',
+            'weapon_pd_turret', 'gyro_stabilizer', 'thruster_vector', 'reactor_fusion', 'heat_sink',
+          ];
       const modId = rarePool[Math.floor(Math.random() * rarePool.length)];
       this.spawnModule(x, y, modId, -Math.cos(angle) * 65, -Math.sin(angle) * 65);
     }

@@ -119,7 +119,10 @@ export class PlayerBaseDirector {
       this.baseState = res.base;
       playerState.credits = res.player.credits;
       for (const ev of res.events) {
-        if (ev.type === 'convoy_dispatched') eventBus.emit('ui:toast', { message: `私人母港已派出自有商队前往【${ev.targetStationName}】`, level: 'info' });
+        if (ev.type === 'convoy_dispatched') {
+          const feeText = ev.upkeepCost ? `（调度维护费 -${ev.upkeepCost} CR）` : '';
+          eventBus.emit('ui:toast', { message: `私人母港已派出自有商队前往【${ev.targetStationName}】${feeText}`, level: 'info' });
+        }
         if (ev.type === 'convoy_distress') eventBus.emit('ui:toast', { message: `⚠ 自有商队在前往【${ev.targetStationName}】途中遭海盗劫掠求救！`, level: 'danger' });
         if (ev.type === 'dividend_paid') eventBus.emit('ui:toast', { message: `自有商队返航分红 +${ev.credits} CR`, level: 'success' });
         if (ev.type === 'convoy_lost') eventBus.emit('ui:toast', { message: `前往【${ev.targetStationName}】的自有商队失联损毁`, level: 'warning' });

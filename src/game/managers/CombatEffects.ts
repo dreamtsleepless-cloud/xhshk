@@ -61,14 +61,14 @@ export class CombatEffects {
     });
   }
 
-  spawnShieldRipple(shipX: number, shipY: number, hitX: number, hitY: number, shieldRadius: number): void {
+  spawnShieldRipple(shipX: number, shipY: number, hitX: number, hitY: number, shieldRadius: number, alphaScale = 1): void {
     const angle = Math.atan2(hitY - shipY, hitX - shipX);
     const g = this.scene.add.graphics({ x: shipX, y: shipY }).setDepth(28).setBlendMode(Phaser.BlendModes.ADD);
-    g.lineStyle(3.2, 0x67e8f9, 0.95);
+    g.lineStyle(3.2, 0x67e8f9, 0.95 * alphaScale);
     g.beginPath();
     g.arc(0, 0, shieldRadius, angle - 0.58, angle + 0.58, false);
     g.strokePath();
-    g.lineStyle(1.4, 0xffffff, 0.85);
+    g.lineStyle(1.4, 0xffffff, 0.85 * alphaScale);
     g.beginPath();
     g.arc(0, 0, shieldRadius - 2, angle - 0.34, angle + 0.34, false);
     g.strokePath();

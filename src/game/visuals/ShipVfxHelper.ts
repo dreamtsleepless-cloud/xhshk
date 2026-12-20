@@ -35,6 +35,7 @@ export class ShipVfxHelper {
     speed: number,
     visualThrust: number,
     colorHex: number,
+    alphaScale = 1,
   ): void {
     if (this.trails.length !== thrusterOffsets.length) {
       this.resetTrails(thrusterOffsets.length);
@@ -85,12 +86,12 @@ export class ShipVfxHelper {
         const p1 = pts[s + 1];
         const t = (s + 1) / total;
         const width = (1.2 + t * 3.4) * Math.min(1.15, thrustBoost);
-        const alpha = (0.05 + t * 0.5) * Math.min(1, thrustBoost * 0.85);
+        const alpha = (0.05 + t * 0.5) * Math.min(1, thrustBoost * 0.85) * alphaScale;
         this.trailGraphics.lineStyle(width, colorHex, alpha);
         this.trailGraphics.lineBetween(p0.x, p0.y, p1.x, p1.y);
 
         const coreWidth = Math.max(0.7, width * 0.36);
-        const coreAlpha = (0.03 + t * 0.32) * Math.min(1, thrustBoost * 0.85);
+        const coreAlpha = (0.03 + t * 0.32) * Math.min(1, thrustBoost * 0.85) * alphaScale;
         this.trailGraphics.lineStyle(coreWidth, 0xffffff, coreAlpha);
         this.trailGraphics.lineBetween(p0.x, p0.y, p1.x, p1.y);
       }

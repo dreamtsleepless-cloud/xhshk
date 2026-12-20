@@ -2,6 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { createInitialStations } from '../src/core/economy';
 import {
   BASE_CLAIM_COST,
+  BASE_CONVOY_COOLDOWN_BY_LEVEL,
+  BASE_CONVOY_DISPATCH_UPKEEP_BY_LEVEL,
+  BASE_CONVOY_PAYOUT_BY_LEVEL,
   PLAYER_BASE_COORDS,
   applyFreeBaseRepair,
   claimPlayerBase,
@@ -137,19 +140,28 @@ describe('Phase 5-B POIs and Player Private Base', () => {
     expect(repaired.playerState.shipCells[0].hp).toBeGreaterThan(40);
     expect(repaired.playerState.wingmen![0].shipCells[0].hp).toBeGreaterThan(50);
 
-    // 派遣自有商队并完成往返分红结算
+    // 派遣自有商队并完成往返分红结算（含调度维护费扣除与更长冷却）
+    expect(BASE_CONVOY_COOLDOWN_BY_LEVEL[3]).toBeGreaterThanOrEqual(30);
+    expect(BASE_CONVOY_PAYOUT_BY_LEVEL[3]).toBeLessThan(1000);
+    expect(BASE_CONVOY_DISPATCH_UPKEEP_BY_LEVEL[2]).toBeGreaterThan(0);
+
     base = toggleBaseAutoConvoy(wdM.baseState, true);
     let creditsBefore = player.credits;
+    let sawDispatchUpkeep = false;
     let earnedDividend = false;
     for (let i = 0; i < 120; i++) {
       const tick = tickPlayerBase(base, player, stations, 1, () => 0.99);
       base = tick.base;
       player = tick.player;
+      if (tick.events.some((e) => e.type === 'convoy_dispatched' && (e.upkeepCost ?? 0) > 0)) {
+        sawDispatchUpkeep = true;
+      }
       if (tick.events.some((e) => e.type === 'dividend_paid')) {
         earnedDividend = true;
         break;
       }
     }
+    expect(sawDispatchUpkeep).toBe(true);
     expect(earnedDividend).toBe(true);
     expect(player.credits).toBeGreaterThan(creditsBefore);
     expect(base.totalDividendEarned).toBeGreaterThan(0);

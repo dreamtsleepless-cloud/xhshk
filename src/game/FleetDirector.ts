@@ -405,6 +405,47 @@ export class FleetDirector {
     this.hydrateFleet(fleet);
   }
 
+  spawnStationDefenseFleet(station: StationState, waveIndex: number, shipCount: number): void {
+    const fleetId = `defense_${station.id}_w${waveIndex}_${this.worldState.sim.nextFleetSeq++}`;
+    const blueprints = shipCount >= 3
+      ? ['faction_vanguard', 'faction_vanguard', 'convoy_escort']
+      : ['faction_vanguard', 'convoy_escort'];
+    const ships: FleetShipState[] = blueprints.map((bpId, idx) => {
+      const ang = (idx / blueprints.length) * Math.PI * 2;
+      return {
+        id: `${fleetId}_${idx}`,
+        blueprintId: bpId,
+        name: idx === 0 ? '空间站拦截领队' : '空间站防卫护卫',
+        role: idx === 0 ? 'lead' : 'escort',
+        cells: createShipFromBlueprint(bpId),
+        offsetX: Math.round(Math.cos(ang) * 150),
+        offsetY: Math.round(Math.sin(ang) * 150),
+      };
+    });
+    const fleet: WorldFleet = {
+      id: fleetId,
+      factionId: station.factionId,
+      role: 'patrol',
+      x: station.x,
+      y: station.y,
+      vx: 0,
+      vy: 0,
+      speed: 175,
+      originStationId: station.id,
+      targetStationId: station.id,
+      cargo: {},
+      hydrated: false,
+      aggroPlayer: true,
+      ships,
+    };
+    this.worldState.sim.fleets.push(fleet);
+    this.hydrateFleet(fleet);
+    eventBus.emit('ui:toast', {
+      message: `⚠ 【${station.name}】紧急派出派系防卫拦截舰队 (${shipCount} 艘) 迎击！`,
+      level: 'danger',
+    });
+  }
+
   pushStarMapSnapshot(
     playerShip: ShipEntity,
     playerState: PlayerState,

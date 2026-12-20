@@ -10,7 +10,20 @@
     "powerDelta": 10,
     "cost": 0,
     "color": "#38bdf8",
-    "stats": { "turnRate": 2.4 }
+    "stats": { "turnRate": 2.4, "coreMaxHpByTier": { "1": 100, "2": 160, "3": 240, "4": 360 } }
+  },
+  {
+    "id": "core_boss",
+    "name": "深渊母舰主核",
+    "category": "core",
+    "shortCode": "核",
+    "description": "终局海盗母舰专用强化主核，具备极高结构耐久与供能。",
+    "mass": 24,
+    "maxHp": 420,
+    "powerDelta": 28,
+    "cost": 0,
+    "color": "#f43f5e",
+    "stats": { "turnRate": 1.8 }
   },
   {
     "id": "hull_scrap",
@@ -134,13 +147,13 @@
     "name": "重型磁轨炮",
     "category": "weapon",
     "shortCode": "轨",
-    "description": "射速慢、耗电高，但射程极远、弹速极快，高速电磁弹可穿透摧毁整排模块。",
+    "description": "射速慢、耗电高，但射程极远、弹速极快，高速电磁弹最多穿透 4 格（每穿透 1 格后续伤害衰减 28%），会被复合装甲阻断。",
     "mass": 9,
     "maxHp": 55,
     "powerDelta": -9,
     "cost": 280,
     "color": "#6366f1",
-    "stats": { "damage": 48, "fireRateMs": 1350, "range": 960, "projectileSpeed": 1350, "piercing": true }
+    "stats": { "damage": 48, "fireRateMs": 1350, "range": 960, "projectileSpeed": 1350, "piercing": true, "maxPierceCount": 4, "pierceDecay": 0.28 }
   },
   {
     "id": "weapon_scatter",
@@ -154,5 +167,96 @@
     "cost": 190,
     "color": "#f43f5e",
     "stats": { "damage": 14, "fireRateMs": 680, "range": 270, "projectileSpeed": 620, "pelletCount": 5, "spreadDeg": 34 }
+  },
+  {
+    "id": "gyro_stabilizer",
+    "name": "姿态陀螺仪",
+    "category": "utility",
+    "shortCode": "陀",
+    "description": "精密动量飞轮阵列，显著提升舰体转向速率（+0.24x），专为改善 T3/T4 巨舰手感打造。",
+    "mass": 5,
+    "maxHp": 65,
+    "powerDelta": -4,
+    "cost": 230,
+    "color": "#38bdf8",
+    "stats": { "turnRateBonus": 0.24 }
+  },
+  {
+    "id": "thruster_vector",
+    "name": "矢量侧推引擎",
+    "category": "thruster",
+    "shortCode": "矢",
+    "description": "可偏转高推力喷口，提供强力直线推进与侧向力矩（转向 +0.14x，极速 +18）。",
+    "mass": 6,
+    "maxHp": 60,
+    "powerDelta": -6,
+    "cost": 260,
+    "color": "#fb923c",
+    "stats": { "thrust": 240, "turnRateBonus": 0.14, "maxSpeedBonus": 18 }
+  },
+  {
+    "id": "weapon_pd_turret",
+    "name": "全向防卫炮塔",
+    "category": "weapon",
+    "shortCode": "防",
+    "description": "360° 全向自动索敌近防炮塔，单发低伤低热，专门克制风筝型小船与无人机。",
+    "mass": 5,
+    "maxHp": 60,
+    "powerDelta": -4,
+    "cost": 250,
+    "color": "#facc15",
+    "stats": { "damage": 9, "fireRateMs": 210, "range": 430, "projectileSpeed": 860, "turretArcDeg": 360, "autoTrack": true, "heatPerShot": 2.2 }
+  },
+  {
+    "id": "hull_composite",
+    "name": "重型复合装甲",
+    "category": "hull",
+    "shortCode": "重",
+    "description": "多层陶瓷钛钢夹芯结构，耐久极高，可阻断磁轨穿透并减免 35% 穿甲伤害。",
+    "mass": 12,
+    "maxHp": 210,
+    "powerDelta": 0,
+    "cost": 185,
+    "color": "#cbd5e1",
+    "stats": { "blocksPierce": true, "pierceDamageReduction": 0.35 }
+  },
+  {
+    "id": "reactor_fusion",
+    "name": "高能聚变反应堆",
+    "category": "reactor",
+    "shortCode": "聚",
+    "description": "主力舰级紧凑聚变堆，输出 30 单位巨量电力，但殉爆威力高达 95，务必用装甲隔离。",
+    "mass": 11,
+    "maxHp": 70,
+    "powerDelta": 30,
+    "cost": 340,
+    "color": "#10b981",
+    "stats": { "explosionDamage": 95 }
+  },
+  {
+    "id": "shield_array",
+    "name": "重型护盾阵列",
+    "category": "shield",
+    "shortCode": "阵",
+    "description": "面向巡洋舰与无畏舰的大型偏转护盾阵列，护盾上限与充能速度大幅提升。",
+    "mass": 11,
+    "maxHp": 80,
+    "powerDelta": -14,
+    "cost": 420,
+    "color": "#0ea5e9",
+    "stats": { "shieldMax": 260, "shieldRechargeRate": 26, "shieldRechargeDelaySec": 4.5 }
+  },
+  {
+    "id": "heat_sink",
+    "name": "超载散热电容",
+    "category": "utility",
+    "shortCode": "散",
+    "description": "主动相变冷却回路，提高武器热容 +45 与散热速率 +12/s，支撑多炮齐射流派。",
+    "mass": 5,
+    "maxHp": 60,
+    "powerDelta": -3,
+    "cost": 220,
+    "color": "#2dd4bf",
+    "stats": { "heatCapacityBonus": 45, "coolingRateBonus": 12 }
   }
 ]

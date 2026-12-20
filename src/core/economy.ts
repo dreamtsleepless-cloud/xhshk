@@ -118,7 +118,10 @@ export function migrateStationList(
           ...cloneStationState(raw),
           name: match!.config.name,
           stationType: raw.stationType ?? base.stationType,
-          shopModules: raw.shopModules ?? base.shopModules,
+          shopModules:
+            raw.shopModules && base.shopModules
+              ? Array.from(new Set([...raw.shopModules, ...base.shopModules]))
+              : (raw.shopModules ?? base.shopModules),
           produces: raw.produces ?? base.produces,
           consumes: raw.consumes ?? base.consumes,
           maxGarrison: raw.maxGarrison ?? base.maxGarrison,

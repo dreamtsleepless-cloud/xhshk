@@ -4,6 +4,7 @@ import {
   TILE_SIZE,
   type BlueprintDefinition,
   type DamageCellResult,
+  type HullTier,
   type ModuleDefinition,
   type PlacedModule,
   type PlacementValidationResult,
@@ -25,6 +26,65 @@ export function getModuleDef(moduleId: string, catalog: readonly ModuleDefinitio
   return catalog.find((mod) => mod.id === moduleId);
 }
 export function getBlueprintCatalog(): readonly BlueprintDefinition[] { return DEFAULT_BLUEPRINTS; }
+
+export function getCellMaxHp(
+  cell: Pick<PlacedModule, 'gx' | 'gy' | 'moduleId'>,
+  hullTier?: HullTier,
+  catalog: readonly ModuleDefinition[] = DEFAULT_MODULES,
+): number {
+  const def = getModuleDef(cell.moduleId, catalog);
+  if (!def) return 100;
+  if (cell.gx === 0 && cell.gy === 0 && hullTier) {
+    const tiered = def.stats.coreMaxHpByTier?.[String(hullTier)];
+    if (typeof tiered === 'number' && Number.isFinite(tiered) && tiered > 0) {
+      return tiered;
+    }
+  }
+  return def.maxHp;
+}
+
+export function syncCoreHpForHullTier(
+  cells: readonly PlacedModule[],
+  prevTier: HullTier,
+  nextTier: HullTier,
+  catalog: readonly ModuleDefinition[] = DEFAULT_MODULES,
+): PlacedModule[] {
+  return cells.map((cell) => {
+    if (cell.gx !== 0 || cell.gy !== 0) return { ...cell };
+    const prevMax = getCellMaxHp(cell, prevTier, catalog);
+    const nextMax = getCellMaxHp(cell, nextTier, catalog);
+    const bonus = Math.max(0, nextMax - prevMax);
+    return { ...cell, hp: Math.min(nextMax, cell.hp + bonus) };
+  });
+}
+
+export function computePiercingHitDamage(
+  baseDamage: number,
+  hitIndex: number,
+  decay = 0.28,
+  targetModuleId?: string,
+  catalog: readonly ModuleDefinition[] = DEFAULT_MODULES,
+): { damage: number; blockedAfterHit: boolean } {
+  const safeDecay = Math.max(0, Math.min(0.9, decay));
+  let raw = baseDamage * Math.pow(1 - safeDecay, Math.max(0, hitIndex));
+  const def = targetModuleId ? getModuleDef(targetModuleId, catalog) : undefined;
+  if (def?.stats.pierceDamageReduction && def.stats.pierceDamageReduction > 0) {
+    raw *= Math.max(0.1, 1 - def.stats.pierceDamageReduction);
+  }
+  return {
+    damage: Math.max(1, Math.round(raw)),
+    blockedAfterHit: Boolean(def?.stats.blocksPierce),
+  };
+}
+
+export function shouldStopPiercing(
+  hitCountAfterHit: number,
+  maxPierceCount = 4,
+  shieldFullyAbsorbed = false,
+  blockedAfterHit = false,
+): boolean {
+  return shieldFullyAbsorbed || blockedAfterHit || hitCountAfterHit >= Math.max(1, maxPierceCount);
+}
 
 export function createShipFromBlueprint(
   blueprintId: string,
@@ -185,6 +245,10 @@ export function calculateShipStats(
   };
   const minPos = (cur: number, val?: number): number => (val && val > 0 ? (cur === 0 ? val : Math.min(cur, val)) : cur);
   let momentOfInertia = 0;
+  let turnRateBonus = 0;
+  let maxSpeedBonus = 0;
+  let heatCapacityBonus = 0;
+  let coolingRateBonus = 0;
 
   for (const cell of cells) {
     const def = modMap.get(cell.moduleId);
@@ -194,6 +258,10 @@ export function calculateShipStats(
     momentOfInertia += def.mass * (1 + (cell.gx * cell.gx + cell.gy * cell.gy) * 0.85);
     stats.powerBalance += def.powerDelta;
     stats.totalThrust += s.thrust ?? 0;
+    turnRateBonus += s.turnRateBonus ?? 0;
+    maxSpeedBonus += s.maxSpeedBonus ?? 0;
+    heatCapacityBonus += s.heatCapacityBonus ?? 0;
+    coolingRateBonus += s.coolingRateBonus ?? 0;
     stats.cargoCapacity += s.cargoCapacity ?? 0;
     stats.maxShield += s.shieldMax ?? 0;
     stats.shieldRechargeRate += s.shieldRechargeRate ?? 0;
@@ -212,10 +280,10 @@ export function calculateShipStats(
   if (stats.maxShield > 0 && stats.shieldRechargeDelaySec === 0) stats.shieldRechargeDelaySec = 4;
   if (stats.repairPerTick > 0 && stats.repairIntervalSec === 0) stats.repairIntervalSec = 2;
   stats.momentOfInertia = Math.round(momentOfInertia * 10) / 10;
-  stats.turnRateFactor = calculateTurnRateFactor(stats.totalMass, momentOfInertia);
-  stats.maxSpeed = calculateMaxShipSpeed(stats.totalMass);
-  stats.heatCapacity = 100 + Math.min(80, Math.floor(stats.totalMass * 0.25));
-  stats.coolingRate = Math.round((24 + Math.max(0, stats.powerBalance) * 0.55) * 10) / 10;
+  stats.turnRateFactor = Math.round(Math.min(1.45, calculateTurnRateFactor(stats.totalMass, momentOfInertia) + turnRateBonus) * 1000) / 1000;
+  stats.maxSpeed = Math.min(540, calculateMaxShipSpeed(stats.totalMass) + Math.min(90, maxSpeedBonus));
+  stats.heatCapacity = 100 + Math.min(80, Math.floor(stats.totalMass * 0.25)) + heatCapacityBonus;
+  stats.coolingRate = Math.round((24 + Math.max(0, stats.powerBalance) * 0.55 + coolingRateBonus) * 10) / 10;
   stats.weaponHeatMultiplier = Math.round((1 + Math.max(0, stats.weaponCells.length - 4) * 0.16) * 100) / 100;
   stats.adjacentReactorPairs = countAdjacentReactorPairs(cells, catalog);
   return stats;

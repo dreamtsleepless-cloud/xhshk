@@ -23,13 +23,65 @@ export const BOSS_ZONE = {
   bountyCredits: 2500,
 } as const;
 
+export const BOSS_PHASE_THRESHOLDS = [0.6, 0.3] as const;
+
+export interface BossPhaseTriggerResult {
+  triggered: boolean;
+  phaseIndex: number;
+  overloadShield: number;
+  escortBlueprints: readonly string[];
+  alertMessage: string;
+}
+
+export function evaluateBossPhaseTrigger(
+  coreHp: number,
+  coreMaxHp: number,
+  remainingCells: number,
+  initialCells: number,
+  triggeredPhases: ReadonlySet<number>,
+): BossPhaseTriggerResult {
+  if (coreHp <= 0 || remainingCells <= 0) {
+    return { triggered: false, phaseIndex: -1, overloadShield: 0, escortBlueprints: [], alertMessage: '' };
+  }
+  const coreRatio = coreHp / Math.max(1, coreMaxHp);
+  const cellRatio = remainingCells / Math.max(1, initialCells);
+  const healthRatio = Math.min(coreRatio, cellRatio);
+
+  if (!triggeredPhases.has(0) && healthRatio <= BOSS_PHASE_THRESHOLDS[0]) {
+    return {
+      triggered: true,
+      phaseIndex: 0,
+      overloadShield: 220,
+      escortBlueprints: ['pirate_raider', 'pirate_rammer'],
+      alertMessage: '⚠ [BOSS 阶段二] 深渊巨鲸号启动过载护盾，召唤 2 艘护卫海盗支援！',
+    };
+  }
+  if (!triggeredPhases.has(1) && healthRatio <= BOSS_PHASE_THRESHOLDS[1]) {
+    return {
+      triggered: true,
+      phaseIndex: 1,
+      overloadShield: 320,
+      escortBlueprints: ['pirate_frigate', 'pirate_sniper'],
+      alertMessage: '☠ [BOSS 狂暴阶段] 深渊巨鲸号触发死战过载护盾，释放精锐护卫编队！',
+    };
+  }
+  return { triggered: false, phaseIndex: -1, overloadShield: 0, escortBlueprints: [], alertMessage: '' };
+}
+
 export const ADVANCED_REWARD_MODULES = [
   'ram_prow',
+  'hull_composite',
   'shield_gen',
+  'shield_array',
   'repair_bay',
   'drone_bay',
   'weapon_railgun',
   'weapon_scatter',
+  'weapon_pd_turret',
+  'gyro_stabilizer',
+  'thruster_vector',
+  'reactor_fusion',
+  'heat_sink',
 ] as const;
 
 const BOUNTY_BLUEPRINTS = ['pirate_rammer', 'pirate_carrier', 'pirate_frigate'] as const;

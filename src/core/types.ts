@@ -142,6 +142,18 @@ export interface ModuleStats {
   droneRange?: number;
   droneFireRateMs?: number;
   piercing?: boolean;
+  maxPierceCount?: number;
+  pierceDecay?: number;
+  blocksPierce?: boolean;
+  pierceDamageReduction?: number;
+  coreMaxHpByTier?: Record<string, number>;
+  turnRateBonus?: number;
+  maxSpeedBonus?: number;
+  turretArcDeg?: number;
+  autoTrack?: boolean;
+  heatPerShot?: number;
+  heatCapacityBonus?: number;
+  coolingRateBonus?: number;
   pelletCount?: number;
   spreadDeg?: number;
 }
@@ -718,6 +730,13 @@ export interface PlayerDestroyedPayload {
   destroyedPirates: number;
   collectedModules: number;
   credits: number;
+  escapePod?: {
+    fee: number;
+    nominalFee: number;
+    isPartialFee: boolean;
+    cargoUnitsLost: number;
+    destinationName: string;
+  };
 }
 
 export type SoundKind =
@@ -764,6 +783,7 @@ export interface GameEventMap {
   'wingman:hired': { wingmanId: string };
   'player:destroyed': PlayerDestroyedPayload;
   'game:load-save': undefined;
+  'game:emergency-escape': undefined;
   'game:restart': undefined;
   'game:reset-save': undefined;
   'touch:input': {

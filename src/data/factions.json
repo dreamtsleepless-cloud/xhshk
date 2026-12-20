@@ -6,7 +6,7 @@
     "color": "#f59e0b",
     "specialties": ["scrap_metal", "fuel_cell"],
     "shortages": ["medkit", "pulse_chip"],
-    "shopModules": ["hull_scrap", "thruster_ion", "weapon_pulse", "cargo_pod", "reactor_mini", "ram_prow", "repair_bay"],
+    "shopModules": ["hull_scrap", "thruster_ion", "weapon_pulse", "cargo_pod", "reactor_mini", "ram_prow", "repair_bay", "hull_composite", "reactor_fusion", "thruster_vector"],
     "station": {
       "id": "station_miners_outpost",
       "name": "铁锈主港",
@@ -78,7 +78,7 @@
         "x": -1100,
         "y": -2850,
         "stationType": "outpost",
-        "shopModules": ["hull_scrap", "thruster_ion", "weapon_pulse", "reactor_mini", "ram_prow", "repair_bay"],
+        "shopModules": ["hull_scrap", "thruster_ion", "weapon_pulse", "reactor_mini", "ram_prow", "repair_bay", "hull_composite", "reactor_fusion", "thruster_vector"],
         "maxGarrison": 115,
         "initialGarrison": 95,
         "produces": {
@@ -113,7 +113,7 @@
     "color": "#38bdf8",
     "specialties": ["medkit", "pulse_chip"],
     "shortages": ["scrap_metal", "fuel_cell", "contraband_powder"],
-    "shopModules": ["hull_scrap", "thruster_ion", "weapon_pulse", "cargo_pod", "reactor_mini", "shield_gen", "drone_bay", "repair_bay"],
+    "shopModules": ["hull_scrap", "thruster_ion", "weapon_pulse", "cargo_pod", "reactor_mini", "shield_gen", "drone_bay", "repair_bay", "shield_array", "gyro_stabilizer", "weapon_pd_turret"],
     "station": {
       "id": "station_guild_hub",
       "name": "天秤商贸港",
@@ -186,7 +186,7 @@
         "x": 3100,
         "y": 700,
         "stationType": "outpost",
-        "shopModules": ["hull_scrap", "thruster_ion", "weapon_pulse", "reactor_mini", "shield_gen", "drone_bay", "repair_bay"],
+        "shopModules": ["hull_scrap", "thruster_ion", "weapon_pulse", "reactor_mini", "shield_gen", "drone_bay", "repair_bay", "shield_array", "gyro_stabilizer", "weapon_pd_turret"],
         "maxGarrison": 115,
         "initialGarrison": 95,
         "produces": {
@@ -221,7 +221,7 @@
     "color": "#ef4444",
     "specialties": ["contraband_powder"],
     "shortages": ["medkit", "fuel_cell"],
-    "shopModules": ["hull_scrap", "thruster_ion", "weapon_pulse", "cargo_pod", "reactor_mini", "weapon_scatter", "weapon_railgun", "ram_prow"],
+    "shopModules": ["hull_scrap", "thruster_ion", "weapon_pulse", "cargo_pod", "reactor_mini", "weapon_scatter", "weapon_railgun", "ram_prow", "heat_sink", "weapon_pd_turret", "hull_composite", "thruster_vector"],
     "station": {
       "id": "station_red_star_fort",
       "name": "赤星武装堡垒",
@@ -292,7 +292,7 @@
         "x": -1350,
         "y": 2800,
         "stationType": "outpost",
-        "shopModules": ["hull_scrap", "thruster_ion", "weapon_pulse", "reactor_mini", "weapon_scatter", "weapon_railgun", "ram_prow"],
+        "shopModules": ["hull_scrap", "thruster_ion", "weapon_pulse", "reactor_mini", "weapon_scatter", "weapon_railgun", "ram_prow", "heat_sink", "weapon_pd_turret", "hull_composite", "thruster_vector"],
         "maxGarrison": 125,
         "initialGarrison": 105,
         "produces": {

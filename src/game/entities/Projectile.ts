@@ -12,6 +12,10 @@ export class Projectile extends Phaser.GameObjects.Image {
   vx = 0;
   vy = 0;
   piercing = false;
+  maxPierceCount = 4;
+  pierceDecay = 0.28;
+  pierceHits = 0;
+  isSubdued = false;
   trailLen = 22;
   tintHex = 0x38bdf8;
   prevX = 0;
@@ -39,7 +43,15 @@ export class Projectile extends Phaser.GameObjects.Image {
     range: number,
     owner: CombatFaction,
     tint: number,
-    options?: { piercing?: boolean; textureKey?: string; ownerFactionId?: string; ownerShipId?: string },
+    options?: {
+      piercing?: boolean;
+      maxPierceCount?: number;
+      pierceDecay?: number;
+      textureKey?: string;
+      ownerFactionId?: string;
+      ownerShipId?: string;
+      isDrone?: boolean;
+    },
   ): void {
     this.setTexture(options?.textureKey ?? ASSET_KEYS.projectilePulse);
     this.setPosition(x, y);
@@ -50,6 +62,10 @@ export class Projectile extends Phaser.GameObjects.Image {
     this.vy = vy;
     this.damage = damage;
     this.piercing = Boolean(options?.piercing);
+    this.maxPierceCount = options?.maxPierceCount ?? 4;
+    this.pierceDecay = options?.pierceDecay ?? 0.28;
+    this.pierceHits = 0;
+    this.isSubdued = Boolean(options?.isDrone) || owner === 'wingman' || owner === 'convoy';
     this.tintHex = tint;
     this.trailLen = this.piercing
       ? 58
@@ -65,6 +81,7 @@ export class Projectile extends Phaser.GameObjects.Image {
     this.ownerFactionId = options?.ownerFactionId ?? owner;
     this.ownerShipId = options?.ownerShipId ?? '';
     this.setTint(tint);
+    this.setAlpha(this.isSubdued ? 0.54 : 1);
     this.setActive(true);
     this.setVisible(true);
   }
@@ -114,7 +131,15 @@ export class ProjectilePool {
     range: number,
     owner: CombatFaction,
     tint: number,
-    options?: { piercing?: boolean; textureKey?: string; ownerFactionId?: string; ownerShipId?: string },
+    options?: {
+      piercing?: boolean;
+      maxPierceCount?: number;
+      pierceDecay?: number;
+      textureKey?: string;
+      ownerFactionId?: string;
+      ownerShipId?: string;
+      isDrone?: boolean;
+    },
   ): Projectile {
     for (const proj of this.pool) {
       if (!proj.active) {
@@ -140,9 +165,11 @@ export class ProjectilePool {
       const uy = proj.vy / spd;
       const tx = proj.x - ux * proj.trailLen;
       const ty = proj.y - uy * proj.trailLen;
-      this.trailGraphics.lineStyle(proj.piercing ? 4.2 : 2.8, proj.tintHex, proj.piercing ? 0.52 : 0.36);
+      const trailScale = proj.isSubdued ? 0.45 : 1;
+      const coreScale = proj.isSubdued ? 0.38 : 1;
+      this.trailGraphics.lineStyle(proj.piercing ? 4.2 : 2.8, proj.tintHex, (proj.piercing ? 0.52 : 0.36) * trailScale);
       this.trailGraphics.lineBetween(tx, ty, proj.x, proj.y);
-      this.trailGraphics.lineStyle(proj.piercing ? 1.6 : 1.1, 0xffffff, proj.piercing ? 0.72 : 0.48);
+      this.trailGraphics.lineStyle(proj.piercing ? 1.6 : 1.1, 0xffffff, (proj.piercing ? 0.72 : 0.48) * coreScale);
       this.trailGraphics.lineBetween(tx + ux * proj.trailLen * 0.45, ty + uy * proj.trailLen * 0.45, proj.x, proj.y);
     }
   }

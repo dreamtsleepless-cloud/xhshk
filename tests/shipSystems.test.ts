@@ -10,6 +10,7 @@ import {
 import {
   absorbDamageWithShield,
   addWeaponHeat,
+  applyOverloadShield,
   calculateRamDamage,
   computeWeaponShotHeat,
   createHeatState,
@@ -171,21 +172,26 @@ describe('shipSystems (Phase 3-A modules)', () => {
     expect(step3.nextCells[0].hp).toBe(100);
   });
 
-  it('provides faction-differentiated shop inventories covering all 6 new modules', () => {
+  it('provides faction-differentiated shop inventories covering all specialty and advanced modules', () => {
     const miners = getStationShopModules('free_miners');
     const guild = getStationShopModules('star_guild');
     const mercs = getStationShopModules('red_star_mercs');
 
     expect(miners.modules.some((m) => m.id === 'core_mk1')).toBe(false);
-    expect(miners.specialtyIds).toEqual(new Set(['ram_prow', 'repair_bay']));
-    expect(guild.specialtyIds).toEqual(new Set(['shield_gen', 'drone_bay', 'repair_bay']));
-    expect(mercs.specialtyIds).toEqual(new Set(['weapon_scatter', 'weapon_railgun', 'ram_prow']));
+    expect(miners.specialtyIds).toEqual(new Set(['ram_prow', 'repair_bay', 'hull_composite', 'reactor_fusion', 'thruster_vector']));
+    expect(guild.specialtyIds).toEqual(new Set(['shield_gen', 'drone_bay', 'repair_bay', 'shield_array', 'gyro_stabilizer', 'weapon_pd_turret']));
+    expect(mercs.specialtyIds).toEqual(new Set(['weapon_scatter', 'weapon_railgun', 'ram_prow', 'heat_sink', 'weapon_pd_turret', 'hull_composite', 'thruster_vector']));
 
     const coveredSpecialties = new Set([...miners.specialtyIds, ...guild.specialtyIds, ...mercs.specialtyIds]);
     expect(coveredSpecialties).toEqual(
-      new Set(['ram_prow', 'shield_gen', 'repair_bay', 'drone_bay', 'weapon_railgun', 'weapon_scatter']),
+      new Set([
+        'ram_prow', 'repair_bay', 'hull_composite', 'reactor_fusion', 'thruster_vector',
+        'shield_gen', 'drone_bay', 'shield_array', 'gyro_stabilizer', 'weapon_pd_turret',
+        'weapon_scatter', 'weapon_railgun', 'heat_sink',
+      ]),
     );
-    expect(getModuleCatalog().length).toBe(12);
+    expect(getModuleCatalog().length).toBe(20);
+    expect(computeWeaponShotHeat('weapon_pd_turret', 1)).toBe(2.2);
   });
 
   it('maintains v1 save compatibility for both legacy ships and new Phase 3-A builds', () => {
@@ -249,5 +255,22 @@ describe('shipSystems (Phase 3-A modules)', () => {
     heat = tickHeatCooling(heat, 4.0, 1);
     expect(heat.current).toBeLessThanOrEqual(heat.max * 0.35);
     expect(heat.overheated).toBe(false);
+  });
+
+  it('absorbs overload shield before normal shield and decays overload over time', () => {
+    const stats = calculateShipStats(createShipFromBlueprint('faction_vanguard'));
+    let shield = createShieldState(stats);
+    shield.current = 20;
+    shield = applyOverloadShield(shield, 200);
+    expect(shield.current).toBe(stats.maxShield);
+    expect(shield.overload).toBe(200);
+
+    const hit = absorbDamageWithShield(shield, 150);
+    expect(hit.overflow).toBe(0);
+    expect(hit.nextState.overload).toBe(50);
+    expect(hit.nextState.current).toBe(stats.maxShield);
+
+    const decayed = tickShieldRecharge(hit.nextState, 2.0, 1);
+    expect(decayed.overload).toBe(0);
   });
 });

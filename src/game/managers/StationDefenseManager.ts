@@ -3,7 +3,11 @@ import { applyPlayerStationSiegeDamage } from '../../core/ambitions';
 import { checkPlayerIff, isHostilePair } from '../../core/diplomacy';
 import { eventBus } from '../../core/eventBus';
 import { PLAYER_BASE_FACTION_ID } from '../../core/playerBase';
-import { getStationTurretRange } from '../../core/sectorZones';
+import {
+  evaluateStationDefenseWave,
+  getStationCounterFireRange,
+  getStationTurretRange,
+} from '../../core/sectorZones';
 import type { DiplomacyStanding, PlayerFactionDiplomacy, PlayerState, StationState } from '../../core/types';
 import { areFactionsAtWar } from '../../core/worldSim';
 import type { ShipEntity } from '../entities/ShipEntity';
@@ -11,7 +15,10 @@ import type { CombatCallbacks, CombatManager } from './CombatManager';
 
 const TURRET_FIRE_COOLDOWN_MS = 360;
 const TURRET_BEAM_DAMAGE = 28;
-const BEAM_LIFETIME_MS = 140;
+const TURRET_COUNTER_BEAM_DAMAGE = 34;
+const SIEGE_ALERT_DURATION_MS = 14000;
+const COUNTER_BEAM_WARN_COOLDOWN_MS = 6000;
+const BEAM_LIFETIME_MS = 160;
 
 interface ActiveBeam {
   x1: number;
@@ -19,12 +26,15 @@ interface ActiveBeam {
   x2: number;
   y2: number;
   ttlMs: number;
+  kind?: 'normal' | 'counter';
 }
 
 export class StationDefenseManager {
   private readonly beamGraphics: Phaser.GameObjects.Graphics;
   private readonly stationCooldowns = new Map<string, number>();
-  private readonly provokeCooldowns = new Map<string, number>();
+  private readonly underSiegeUntilMs = new Map<string, number>();
+  private readonly triggeredDefenseWaves = new Map<string, Set<number>>();
+  private readonly counterBeamWarnCooldowns = new Map<string, number>();
   private readonly activeBeams: ActiveBeam[] = [];
 
   constructor(scene: Phaser.Scene) {
@@ -44,12 +54,19 @@ export class StationDefenseManager {
     playerDiplomacy?: Readonly<Record<string, PlayerFactionDiplomacy>>,
   ): void {
     for (const station of stations) {
-      if ((station.garrisonStrength ?? 100) <= 0) continue;
+      const maxGarrison = station.maxGarrison ?? 100;
+      const curGarrison = station.garrisonStrength ?? maxGarrison;
+      if (curGarrison >= maxGarrison * 0.9) {
+        this.triggeredDefenseWaves.delete(station.id);
+      }
+      if (curGarrison <= 0) continue;
       const nextReady = this.stationCooldowns.get(station.id) ?? 0;
       if (nowMs < nextReady) continue;
 
+      const normalRange = getStationTurretRange(station);
+      const isUnderSiege = nowMs <= (this.underSiegeUntilMs.get(station.id) ?? 0);
       let targetShip: ShipEntity | null = null;
-      let bestDist = getStationTurretRange(station);
+      let bestDist = isUnderSiege ? getStationCounterFireRange(station) : normalRange;
 
       for (const ship of ships) {
         if (ship.isDestroyed()) continue;
@@ -72,9 +89,33 @@ export class StationDefenseManager {
 
       if (!targetShip) continue;
 
+      const isCounterBeam = bestDist > normalRange;
       this.stationCooldowns.set(station.id, nowMs + TURRET_FIRE_COOLDOWN_MS);
-      this.activeBeams.push({ x1: station.x, y1: station.y, x2: targetShip.x, y2: targetShip.y, ttlMs: BEAM_LIFETIME_MS });
-      combat.applyTurretBeamHit(targetShip, TURRET_BEAM_DAMAGE, callbacks, station.factionId);
+      this.activeBeams.push({
+        x1: station.x,
+        y1: station.y,
+        x2: targetShip.x,
+        y2: targetShip.y,
+        ttlMs: BEAM_LIFETIME_MS,
+        kind: isCounterBeam ? 'counter' : 'normal',
+      });
+      combat.applyTurretBeamHit(
+        targetShip,
+        isCounterBeam ? TURRET_COUNTER_BEAM_DAMAGE : TURRET_BEAM_DAMAGE,
+        callbacks,
+        station.factionId,
+      );
+
+      if (isCounterBeam && targetShip.faction === 'player') {
+        const lastWarn = this.counterBeamWarnCooldowns.get(station.id) ?? -99999;
+        if (nowMs - lastWarn >= COUNTER_BEAM_WARN_COOLDOWN_MS) {
+          this.counterBeamWarnCooldowns.set(station.id, nowMs);
+          eventBus.emit('ui:toast', {
+            message: `⚠ 【${station.name}】启动远程轨道拦截光束反击超视距袭击！`,
+            level: 'warning',
+          });
+        }
+      }
 
       if (!targetShip.isDestroyed()) {
         const dx = targetShip.x - station.x;
@@ -92,6 +133,7 @@ export class StationDefenseManager {
     stations: readonly StationState[],
     combat: CombatManager,
     playerState: PlayerState,
+    onDefenseWave?: (station: StationState, waveIndex: number, shipCount: number) => void,
   ): StationState[] | null {
     const projs = combat.getActiveProjectiles();
     if (projs.length === 0) return null;
@@ -123,19 +165,33 @@ export class StationDefenseManager {
           break;
         }
 
-        if ((st.garrisonStrength ?? st.maxGarrison ?? 100) <= 0) break;
-        const prevGar = st.garrisonStrength ?? st.maxGarrison ?? 100;
+        const maxGar = st.maxGarrison ?? 100;
+        if ((st.garrisonStrength ?? maxGar) <= 0) break;
+        const prevGar = st.garrisonStrength ?? maxGar;
+        this.underSiegeUntilMs.set(st.id, nowMs + SIEGE_ALERT_DURATION_MS);
         const siege = applyPlayerStationSiegeDamage(st, proj.damage * 0.45);
         if (!nextStations) nextStations = stations.map((s) => ({ ...s, inventory: { ...s.inventory }, targetInventory: { ...s.targetInventory } }));
         nextStations[i] = siege.station;
+
+        const nextGar = siege.station.garrisonStrength ?? 0;
+        let waveSet = this.triggeredDefenseWaves.get(st.id);
+        if (!waveSet) {
+          waveSet = new Set<number>();
+          this.triggeredDefenseWaves.set(st.id, waveSet);
+        }
+        const waveRes = evaluateStationDefenseWave(prevGar, nextGar, maxGar, waveSet);
+        if (waveRes.shouldSpawn) {
+          waveSet.add(waveRes.waveIndex);
+          onDefenseWave?.(siege.station, waveRes.waveIndex, waveRes.shipCount);
+        }
 
         if (siege.garrisonDepleted && prevGar > 0) {
           eventBus.emit('ui:toast', {
             message: `【${st.name}】守备炮台已瘫痪！靠近可占领归入我方势力`,
             level: 'success',
           });
-        } else if (Math.floor(prevGar / 25) > Math.floor((siege.station.garrisonStrength ?? 0) / 25)) {
-          const pct = Math.max(0, Math.round(((siege.station.garrisonStrength ?? 0) / (st.maxGarrison ?? 100)) * 100));
+        } else if (Math.floor(prevGar / 25) > Math.floor(nextGar / 25)) {
+          const pct = Math.max(0, Math.round((nextGar / maxGar) * 100));
           eventBus.emit('ui:toast', { message: `正在围攻【${st.name}】，剩余驻防 ${pct}%`, level: 'info' });
         }
         break;
@@ -180,21 +236,24 @@ export class StationDefenseManager {
         continue;
       }
       const alpha = Math.max(0.15, b.ttlMs / BEAM_LIFETIME_MS);
-      this.beamGraphics.lineStyle(10, 0x0284c7, alpha * 0.28);
+      const isCounter = b.kind === 'counter';
+      this.beamGraphics.lineStyle(isCounter ? 12 : 10, isCounter ? 0xbe123c : 0x0284c7, alpha * 0.32);
       this.beamGraphics.lineBetween(b.x1, b.y1, b.x2, b.y2);
-      this.beamGraphics.lineStyle(4.5, 0x38bdf8, alpha * 0.65);
+      this.beamGraphics.lineStyle(isCounter ? 5.5 : 4.5, isCounter ? 0xfb7185 : 0x38bdf8, alpha * 0.72);
       this.beamGraphics.lineBetween(b.x1, b.y1, b.x2, b.y2);
-      this.beamGraphics.lineStyle(1.8, 0xf0f9ff, alpha);
+      this.beamGraphics.lineStyle(isCounter ? 2.1 : 1.8, isCounter ? 0xfef08a : 0xf0f9ff, alpha);
       this.beamGraphics.lineBetween(b.x1, b.y1, b.x2, b.y2);
-      this.beamGraphics.lineStyle(1.5, 0x7dd3fc, alpha * 0.85);
-      this.beamGraphics.strokeCircle(b.x2, b.y2, 8 + (1 - alpha) * 14);
+      this.beamGraphics.lineStyle(1.6, isCounter ? 0xfda4af : 0x7dd3fc, alpha * 0.85);
+      this.beamGraphics.strokeCircle(b.x2, b.y2, 8 + (1 - alpha) * 16);
     }
   }
 
   destroy(): void {
     this.beamGraphics.destroy();
     this.stationCooldowns.clear();
-    this.provokeCooldowns.clear();
+    this.underSiegeUntilMs.clear();
+    this.triggeredDefenseWaves.clear();
+    this.counterBeamWarnCooldowns.clear();
     this.activeBeams.length = 0;
   }
 }

@@ -1,10 +1,11 @@
 import Phaser from 'phaser';
 import { eventBus } from '../../core/eventBus';
-import { BOSS_ZONE, recordMissionKill, tickActiveMissions } from '../../core/missions';
+import { BOSS_ZONE, evaluateBossPhaseTrigger, recordMissionKill, tickActiveMissions } from '../../core/missions';
 import { createShipFromBlueprint, getModuleDef } from '../../core/shipGrid';
 import type { BossHudStatus, PlacedModule, PlayerState } from '../../core/types';
 import { ASSET_KEYS } from '../ProceduralAssets';
 import { ShipEntity } from '../entities/ShipEntity';
+import type { CombatEffects } from './CombatEffects';
 import type { CombatManager } from './CombatManager';
 import type { SalvageManager } from './SalvageManager';
 
@@ -12,7 +13,16 @@ const BOSS_HYDRATE_RADIUS = 1850;
 const BOSS_DEHYDRATE_RADIUS = 2400;
 const MISSION_SPAWN_RADIUS = 1450;
 const WARZONE_ENGAGE_RADIUS = 980;
-const BOSS_LOOT_MODULES = ['weapon_railgun', 'shield_gen', 'drone_bay', 'repair_bay', 'ram_prow', 'weapon_scatter'] as const;
+const BOSS_LOOT_MODULES = [
+  'weapon_railgun',
+  'shield_array',
+  'hull_composite',
+  'reactor_fusion',
+  'gyro_stabilizer',
+  'weapon_pd_turret',
+  'heat_sink',
+  'thruster_vector',
+] as const;
 
 export class EncounterDirector {
   private readonly scene: Phaser.Scene;
@@ -22,13 +32,19 @@ export class EncounterDirector {
   private readonly bountyShips = new Map<string, ShipEntity>();
   private readonly warzoneShips = new Map<string, ShipEntity[]>();
   private readonly shipToMissionId = new Map<string, string>();
+  private readonly effects?: CombatEffects;
+  private readonly bossTriggeredPhases = new Set<number>();
+  private bossEscorts: ShipEntity[] = [];
+  private readonly bossInitialCellsCount: number;
   private bossEntity: ShipEntity | null = null;
   private bossCells: PlacedModule[] | null = null;
   private bossPatrolAngle = 0;
   private missionTickAccSec = 0;
 
-  constructor(scene: Phaser.Scene) {
+  constructor(scene: Phaser.Scene, effects?: CombatEffects) {
     this.scene = scene;
+    this.effects = effects;
+    this.bossInitialCellsCount = createShipFromBlueprint(BOSS_ZONE.bossBlueprintId).length;
     this.zoneGraphics = scene.add.graphics().setDepth(8);
     this.bossLabel = scene.add
       .text(BOSS_ZONE.x, BOSS_ZONE.y - BOSS_ZONE.radius - 16, `☠ ${BOSS_ZONE.name} · 终局禁区 ☠`, {
@@ -105,6 +121,47 @@ export class EncounterDirector {
     }
     if (!this.bossEntity || this.bossEntity.isDestroyed()) return;
     this.bossCells = this.bossEntity.getCells();
+    this.bossEscorts = this.bossEscorts.filter((e) => !e.isDestroyed());
+    for (const escort of this.bossEscorts) {
+      this.steerHostileShip(escort, this.bossEntity.x, this.bossEntity.y, dtSec, nowMs, playerShip, combat, 980, 190, 340, false);
+    }
+
+    const coreHp = this.bossEntity.getCoreHp();
+    const phaseRes = evaluateBossPhaseTrigger(
+      coreHp.hp,
+      coreHp.maxHp,
+      this.bossCells.length,
+      this.bossInitialCellsCount,
+      this.bossTriggeredPhases,
+    );
+    if (phaseRes.triggered) {
+      this.bossTriggeredPhases.add(phaseRes.phaseIndex);
+      this.bossEntity.activateOverloadShield(phaseRes.overloadShield);
+      phaseRes.escortBlueprints.forEach((bpId, idx) => {
+        const ang = (idx === 0 ? -0.65 : 0.65) + this.bossEntity!.rotation;
+        const ex = this.bossEntity!.x + Math.cos(ang) * 190;
+        const ey = this.bossEntity!.y + Math.sin(ang) * 190;
+        const escort = new ShipEntity(this.scene, ex, ey, createShipFromBlueprint(bpId), {
+          faction: 'pirate',
+          label: '巨鲸护卫舰',
+          labelColor: '#fda4af',
+        });
+        this.bossEscorts.push(escort);
+      });
+      this.effects?.spawnShockwave(this.bossEntity.x, this.bossEntity.y, 190, 0xf43f5e, 460);
+      this.effects?.spawnFloatingText(this.bossEntity.x, this.bossEntity.y - 54, '⚠ 过载护盾 · 护卫出击!', '#fb7185');
+      this.scene.cameras.main.shake(260, 0.012);
+      eventBus.emit('ui:toast', { message: phaseRes.alertMessage, level: 'danger' });
+      eventBus.emit('world:news', {
+        id: `boss_phase_${phaseRes.phaseIndex}_${Date.now()}`,
+        stationId: BOSS_ZONE.id,
+        stationName: BOSS_ZONE.name,
+        title: '深空警报',
+        headline: phaseRes.alertMessage,
+        direction: 'surge',
+      });
+    }
+
     this.steerHostileShip(this.bossEntity, BOSS_ZONE.x, BOSS_ZONE.y, dtSec, nowMs, playerShip, combat, 950, 340, 520, true);
   }
 
@@ -196,6 +253,15 @@ export class EncounterDirector {
       eventBus.emit('ui:toast', { message: `悬赏完成！可停靠空间站领赏：${m.title}`, level: 'success' });
     }
 
+    if (this.bossEscorts.includes(ship)) {
+      this.bossEscorts = this.bossEscorts.filter((e) => e !== ship);
+      salvage.spawnPirateCoreLoot(ship.x, ship.y, 'outer');
+      ship.destroy();
+      eventBus.emit('pirate:destroyed', { isBoss: false });
+      eventBus.emit('ui:toast', { message: '已击毁巨鲸护卫舰！', level: 'success' });
+      return true;
+    }
+
     if (ship === this.bossEntity) {
       eventBus.emit('pirate:destroyed', { isBoss: true });
       const bx = ship.x;
@@ -203,6 +269,7 @@ export class EncounterDirector {
       ship.destroy();
       this.bossEntity = null;
       this.bossCells = [];
+      this.bossTriggeredPhases.clear();
       playerState.bossDefeated = true;
       playerState.credits += BOSS_ZONE.bountyCredits;
 
@@ -249,6 +316,7 @@ export class EncounterDirector {
   getHostileShips(): ShipEntity[] {
     const out: ShipEntity[] = [];
     if (this.bossEntity && !this.bossEntity.isDestroyed()) out.push(this.bossEntity);
+    for (const e of this.bossEscorts) if (!e.isDestroyed()) out.push(e);
     for (const s of this.bountyShips.values()) if (!s.isDestroyed()) out.push(s);
     for (const list of this.warzoneShips.values()) for (const s of list) if (!s.isDestroyed()) out.push(s);
     return out;
@@ -270,6 +338,9 @@ export class EncounterDirector {
     this.bossBoomEmitter.destroy();
     this.bossEntity?.destroy();
     this.bossEntity = null;
+    for (const e of this.bossEscorts) e.destroy();
+    this.bossEscorts = [];
+    this.bossTriggeredPhases.clear();
     for (const s of this.bountyShips.values()) s.destroy();
     this.bountyShips.clear();
     for (const list of this.warzoneShips.values()) for (const s of list) s.destroy();

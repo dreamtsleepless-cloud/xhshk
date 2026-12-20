@@ -192,7 +192,7 @@ export class DockModal {
     this.repairTimer = window.setInterval(() => {
       if (!this.playerState || !this.playerBaseState?.claimed) return;
       const res = applyFreeBaseRepair(this.playerState, 0.5);
-      const hRes = repairHangarShips(this.playerBaseState, 0.5);
+      const hRes = repairHangarShips(this.playerBaseState, 0.5, resolvePlayerHullTier(this.playerState));
       if (res.repaired || hRes.repaired) {
         this.playerState = res.playerState;
         this.playerBaseState = hRes.baseState;

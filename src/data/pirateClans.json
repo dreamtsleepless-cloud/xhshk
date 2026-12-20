@@ -8,7 +8,7 @@
     "paletteId": "pirate",
     "rings": ["mid", "outer"],
     "blueprints": ["pirate_raider", "pirate_frigate"],
-    "signatureModules": ["weapon_pulse", "cargo_pod", "thruster_ion"],
+    "signatureModules": ["weapon_pulse", "cargo_pod", "thruster_ion", "thruster_vector"],
     "bonusCommodity": "scrap_metal"
   },
   {
@@ -20,7 +20,7 @@
     "paletteId": "pirate_shark",
     "rings": ["mid", "outer"],
     "blueprints": ["pirate_rammer", "pirate_shark_bruiser"],
-    "signatureModules": ["ram_prow", "weapon_scatter", "thruster_ion"],
+    "signatureModules": ["ram_prow", "weapon_scatter", "thruster_ion", "hull_composite", "heat_sink"],
     "bonusCommodity": "contraband_powder"
   },
   {
@@ -32,7 +32,7 @@
     "paletteId": "pirate_phantom",
     "rings": ["mid", "outer"],
     "blueprints": ["pirate_phantom_drone", "pirate_carrier"],
-    "signatureModules": ["drone_bay", "shield_gen", "repair_bay"],
+    "signatureModules": ["drone_bay", "shield_gen", "repair_bay", "shield_array", "gyro_stabilizer", "weapon_pd_turret"],
     "bonusCommodity": "pulse_chip"
   },
   {
@@ -44,7 +44,7 @@
     "paletteId": "pirate_sniper",
     "rings": ["mid", "outer"],
     "blueprints": ["pirate_sniper"],
-    "signatureModules": ["weapon_railgun", "reactor_mini", "shield_gen"],
+    "signatureModules": ["weapon_railgun", "reactor_mini", "shield_gen", "reactor_fusion", "heat_sink"],
     "bonusCommodity": "fuel_cell"
   }
 ]

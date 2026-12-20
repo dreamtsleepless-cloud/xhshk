@@ -1,6 +1,8 @@
 import { getCommodityCatalog } from '../core/economy';
 import {
   BASE_CLAIM_COST,
+  BASE_CONVOY_COOLDOWN_BY_LEVEL,
+  BASE_CONVOY_DISPATCH_UPKEEP_BY_LEVEL,
   BASE_CONVOY_PAYOUT_BY_LEVEL,
   BASE_MAX_LEVEL,
   BASE_UPGRADE_COSTS,
@@ -42,7 +44,7 @@ function renderHangarPreview(cells: readonly BlueprintCell[]): string {
   for (let gy = -r; gy <= r; gy++) {
     for (let gx = -r; gx <= r; gx++) {
       const mod = map.get(`${gx},${gy}`);
-      const cls = !mod ? '' : gx === 0 && gy === 0 ? 'is-core' : mod.startsWith('weapon_') ? 'is-weapon' : mod === 'thruster_ion' ? 'is-thruster' : 'is-hull';
+      const cls = !mod ? '' : gx === 0 && gy === 0 ? 'is-core' : mod.startsWith('weapon_') ? 'is-weapon' : mod.startsWith('thruster_') ? 'is-thruster' : 'is-hull';
       out.push(`<span class="bp-shop-cell ${cls}"></span>`);
     }
   }
@@ -86,7 +88,9 @@ export function renderBaseConsoleTab(
   }
 
   const nextCost = BASE_UPGRADE_COSTS[base.level + 1];
-  const payout = BASE_CONVOY_PAYOUT_BY_LEVEL[base.level] ?? 480;
+  const payout = BASE_CONVOY_PAYOUT_BY_LEVEL[base.level] ?? 320;
+  const upkeep = BASE_CONVOY_DISPATCH_UPKEEP_BY_LEVEL[base.level] ?? 45;
+  const cooldown = BASE_CONVOY_COOLDOWN_BY_LEVEL[base.level] ?? 55;
   const convoyInfo = base.activeConvoy
     ? base.activeConvoy.distressActive
       ? `⚠ 遭袭求救中（前往 ${base.activeConvoy.targetStationName}）`
@@ -109,7 +113,7 @@ export function renderBaseConsoleTab(
       ${nextCost ? `<button type="button" class="action-btn" data-act="upgrade" ${player.credits < nextCost ? 'disabled' : ''}>升级 Lv.${base.level + 1} (-${nextCost} CR)</button>` : '<span class="trend-badge is-flat">已满级</span>'}
       <button type="button" class="action-btn" data-act="toggleConvoy">${base.autoConvoyEnabled ? '⏸ 暂停自有商队' : '▶ 派遣自有商队'}</button>
     </div>
-    <div class="market-desc">商队状态：${convoyInfo} · 当前每趟分红 ${payout} CR · 指挥中心僚机上限 +${base.level}（与驾驶船体大小解耦）</div>
+    <div class="market-desc">商队状态：${convoyInfo} · 单趟分红 ${payout} CR · 调度费 ${upkeep} CR · 冷却 ${cooldown}s · 指挥中心僚机上限 +${base.level}（与驾驶船体大小解耦）</div>
   `;
   ops.querySelector('[data-act="rename"]')?.addEventListener('click', () => {
     const val = ops.querySelector<HTMLInputElement>('[data-field="rename"]')?.value ?? '';

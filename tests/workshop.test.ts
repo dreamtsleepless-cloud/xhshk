@@ -8,6 +8,7 @@ import {
   installWarehouseModule,
   repairAllModules,
   uninstallModuleToWarehouse,
+  upgradePlayerHullTier,
 } from '../src/core/workshop';
 
 function makePlayer(overrides: Partial<PlayerState> = {}): PlayerState {
@@ -105,5 +106,19 @@ describe('workshop', () => {
     expect(buyModuleFromShop({ ...shopBuy.playerState, credits: 10 }, 'weapon_pulse').reason).toBe(
       'insufficient_credits',
     );
+  });
+
+  it('scales core HP and repair quotes when upgrading hull tier T1->T2', () => {
+    const player = makePlayer({ credits: 5000, hullTier: 1 });
+    player.shipCells[0].hp = 90; // 缺 10 HP
+    const up = upgradePlayerHullTier(player);
+    expect(up.success).toBe(true);
+    expect(up.nextTier).toBe(2);
+    expect(up.playerState.shipCells[0].hp).toBe(150); // +60 阶梯上限增量
+    expect(calculateRepairQuote(up.playerState.shipCells, undefined, 2).missingHp).toBe(10);
+
+    const rep = repairAllModules(up.playerState);
+    expect(rep.success).toBe(true);
+    expect(rep.playerState.shipCells[0].hp).toBe(160);
   });
 });

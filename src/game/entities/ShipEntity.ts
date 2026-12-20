@@ -7,10 +7,11 @@ import {
   calculateShipBoundingRadius,
   calculateShipStats,
   calculateTurnRateFactor,
+  getCellMaxHp,
   getModuleDef,
   getPowerEfficiency,
 } from '../../core/shipGrid';
-import { TILE_SIZE, type CombatFaction, type DamageCellResult, type DiplomacyStanding, type PlacedModule, type ShipStats } from '../../core/types';
+import { TILE_SIZE, type CombatFaction, type DamageCellResult, type DiplomacyStanding, type HullTier, type PlacedModule, type ShipStats } from '../../core/types';
 import { ASSET_KEYS } from '../ProceduralAssets';
 import { SHADOW_DIR_X, SHADOW_DIR_Y, type Quality25D, computeParallaxOffset } from '../visuals/Depth25D';
 import { FACTION_PALETTES, resolveFactionPalette, type FactionPaletteId } from '../visuals/MetallicPalette';
@@ -81,6 +82,7 @@ export interface ShipEntityOptions {
   label?: string;
   labelColor?: string;
   exhaustTint?: number[];
+  hullTier?: HullTier;
 }
 
 const BASE_ACCEL_SCALE = 55;
@@ -91,6 +93,7 @@ export class ShipEntity extends Phaser.GameObjects.Container {
   readonly faction: CombatFaction;
   readonly factionId: string;
   private readonly paletteId: FactionPaletteId;
+  private hullTier: HullTier;
   private cells: PlacedModule[] = [];
   private stats: ShipStats = calculateShipStats([]);
   private boundingRadius = TILE_SIZE * 0.75;
@@ -98,6 +101,9 @@ export class ShipEntity extends Phaser.GameObjects.Container {
   private thrusterPlumes: Phaser.GameObjects.Image[] = [];
   private damagedSparkOffsets: Array<{ x: number; y: number }> = [];
   private corePulseSprite: Phaser.GameObjects.Image | null = null;
+  private weakpointGraphics: Phaser.GameObjects.Graphics | null = null;
+  private weakpointCells: Array<{ gx: number; gy: number; kind: 'core' | 'reactor' }> = [];
+  private showEnemyWeakpoints = false;
   private moduleSprites: Phaser.GameObjects.Image[] = [];
   private baseShadowLayer!: Phaser.GameObjects.Container;
   private deckLayer!: Phaser.GameObjects.Container;
@@ -132,6 +138,8 @@ export class ShipEntity extends Phaser.GameObjects.Container {
     super(scene, x, y);
     this.faction = options.faction ?? 'player';
     this.factionId = options.factionId ?? this.faction;
+    this.hullTier = options.hullTier ?? 1;
+    this.showEnemyWeakpoints = this.faction === 'pirate';
     this.paletteId = resolveFactionPalette(this.faction, this.factionId);
     this.shipId = `${this.faction}_${nextShipSeq++}`;
 
@@ -146,8 +154,8 @@ export class ShipEntity extends Phaser.GameObjects.Container {
     this.exhaustEmitter = scene.add.particles(0, 0, ASSET_KEYS.particleGlow, {
       lifespan: { min: 130, max: 240 },
       speed: { min: 28, max: 78 },
-      scale: { start: 0.42, end: 0.04 },
-      alpha: { start: 0.72, end: 0 },
+      scale: { start: this.faction === 'wingman' ? 0.34 : 0.42, end: 0.04 },
+      alpha: { start: this.faction === 'wingman' ? 0.42 : 0.72, end: 0 },
       tint: options.exhaustTint ?? palette.exhaustParticles,
       blendMode: Phaser.BlendModes.ADD,
       emitting: false,
@@ -197,6 +205,8 @@ export class ShipEntity extends Phaser.GameObjects.Container {
     this.moduleSprites = [];
     this.extrusionSlices = [];
     this.corePulseSprite = null;
+    this.weakpointGraphics = null;
+    this.weakpointCells = [];
 
     this.baseShadowLayer = this.scene.add.container(0, 0);
     this.deckLayer = this.scene.add.container(0, 0);
@@ -280,9 +290,13 @@ export class ShipEntity extends Phaser.GameObjects.Container {
           .setBlendMode(Phaser.BlendModes.ADD);
         targetLayer.add(coreGlow);
         this.corePulseSprite = coreGlow;
+        this.weakpointCells.push({ gx: cell.gx, gy: cell.gy, kind: 'core' });
+      } else if (def.category === 'reactor') {
+        this.weakpointCells.push({ gx: cell.gx, gy: cell.gy, kind: 'reactor' });
       }
 
-      const hpRatio = Phaser.Math.Clamp(cell.hp / Math.max(1, def.maxHp), 0, 1);
+      const maxHp = getCellMaxHp(cell, this.hullTier);
+      const hpRatio = Phaser.Math.Clamp(cell.hp / Math.max(1, maxHp), 0, 1);
       if (hpRatio < 0.72) {
         const crackKey = hpRatio < 0.42 ? ASSET_KEYS.damageCrackHeavy : ASSET_KEYS.damageCrackLight;
         targetLayer.add(this.scene.add.image(localX, localY, crackKey).setScale(0.5).setAlpha(0.9));
@@ -299,6 +313,11 @@ export class ShipEntity extends Phaser.GameObjects.Container {
           localX - (barW - fillW) * 0.5, barY, fillW, 2.2, hpRatio > 0.5 ? 0xfacc15 : 0xef4444, 1,
         ));
       }
+    }
+
+    if (this.weakpointCells.length > 0 && this.faction !== 'player' && this.faction !== 'wingman') {
+      this.weakpointGraphics = this.scene.add.graphics();
+      this.topLayer.add(this.weakpointGraphics);
     }
 
     if (this.faction === 'player') {
@@ -365,6 +384,7 @@ export class ShipEntity extends Phaser.GameObjects.Container {
   }
 
   grantInvulnerability(seconds: number): void { this.systems.grantInvulnerability(seconds); }
+  activateOverloadShield(bonusShield: number): void { this.systems.activateOverloadShield(bonusShield); }
   applyRepairedCells(nextCells: readonly PlacedModule[]): void {
     if (!this.destroyedFlag) this.setCells(nextCells);
   }
@@ -389,6 +409,8 @@ export class ShipEntity extends Phaser.GameObjects.Container {
       this.moduleSprites = [];
       this.thrusterPlumes = [];
       this.corePulseSprite = null;
+      this.weakpointGraphics = null;
+      this.weakpointCells = [];
       this.bodyRef.enable = false;
       this.setVisible(false);
       this.labelText?.setVisible(false);
@@ -420,6 +442,7 @@ export class ShipEntity extends Phaser.GameObjects.Container {
       const pulse = 0.45 + 0.25 * Math.sin(this.pulseClock * 3.8);
       this.corePulseSprite.setAlpha(pulse).setScale(0.4 + pulse * 0.14);
     }
+    this.renderEnemyWeakpoints();
 
     const efficiency = getPowerEfficiency(this.stats.powerBalance);
     const coreCell = this.cells.find((c) => c.gx === 0 && c.gy === 0);
@@ -548,6 +571,7 @@ export class ShipEntity extends Phaser.GameObjects.Container {
       curFinalSpeed,
       visualThrust,
       palette.exhaustHex,
+      this.faction === 'wingman' ? 0.5 : 1,
     );
 
     this.labelText?.setPosition(this.x, this.y - this.boundingRadius - 10 * this.currentLabelInvScale);
@@ -585,10 +609,16 @@ export class ShipEntity extends Phaser.GameObjects.Container {
 
   getBoundingRadius(): number { return this.boundingRadius; }
   getVelocity(): { x: number; y: number } { return { x: this.bodyRef.velocity.x, y: this.bodyRef.velocity.y }; }
+  getHullTier(): HullTier { return this.hullTier; }
+  setHullTier(tier: HullTier): void {
+    if (this.hullTier !== tier) {
+      this.hullTier = tier;
+      if (!this.destroyedFlag && this.cells.length > 0) this.setCells(this.cells);
+    }
+  }
   getCoreHp(): { hp: number; maxHp: number } {
     const core = this.cells.find((c) => c.gx === 0 && c.gy === 0);
-    const def = core ? getModuleDef(core.moduleId) : undefined;
-    return { hp: core?.hp ?? 0, maxHp: def?.maxHp ?? 100 };
+    return { hp: core?.hp ?? 0, maxHp: core ? getCellMaxHp(core, this.hullTier) : 100 };
   }
   getShield(): { current: number; max: number } { return this.systems.getShield(); }
   isOverheated(): boolean { return this.systems.isOverheated(); }
@@ -620,7 +650,30 @@ export class ShipEntity extends Phaser.GameObjects.Container {
       this.labelText.setScale(invScale);
       this.labelText.setPosition(this.x, this.y - this.boundingRadius - 10 * invScale);
     }
+    this.showEnemyWeakpoints = isPirate || standing === 'war' || standing === 'hostile';
     this.vfxHelper.updateTacticalMarker(this.x, this.y, this.boundingRadius, badge, cameraZoom, this.faction === 'player');
+  }
+
+  private renderEnemyWeakpoints(): void {
+    const g = this.weakpointGraphics;
+    if (!g) return;
+    g.clear();
+    if (!this.showEnemyWeakpoints) return;
+
+    const pulse = 0.5 + 0.5 * Math.sin(this.pulseClock * 5.2);
+    for (const wp of this.weakpointCells) {
+      const cx = wp.gx * TILE_SIZE;
+      const cy = wp.gy * TILE_SIZE;
+      const half = TILE_SIZE * 0.48 + (wp.kind === 'core' ? pulse * 1.4 : pulse * 0.8);
+      const arm = wp.kind === 'core' ? 5.5 : 4;
+      const color = wp.kind === 'core' ? 0xf43f5e : 0x4ade80;
+      const alpha = wp.kind === 'core' ? 0.42 + pulse * 0.34 : 0.34 + pulse * 0.3;
+      g.lineStyle(wp.kind === 'core' ? 1.8 : 1.3, color, alpha);
+      for (const [sx, sy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]] as const) {
+        g.lineBetween(cx + sx * half, cy + sy * half, cx + sx * (half - arm), cy + sy * half);
+        g.lineBetween(cx + sx * half, cy + sy * half, cx + sx * half, cy + sy * (half - arm));
+      }
+    }
   }
 
   override destroy(fromScene?: boolean): void {

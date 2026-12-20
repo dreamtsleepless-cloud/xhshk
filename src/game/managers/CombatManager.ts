@@ -1,7 +1,7 @@
 import Phaser from 'phaser';
 import { isHostilePair, type IffCheckResult } from '../../core/diplomacy';
 import { eventBus } from '../../core/eventBus';
-import { getModuleDef, getPowerEfficiency, shipGridToWorld, worldToShipGrid } from '../../core/shipGrid';
+import { computePiercingHitDamage, getModuleDef, getPowerEfficiency, shipGridToWorld, shouldStopPiercing, worldToShipGrid } from '../../core/shipGrid';
 import { computeWeaponShotHeat } from '../../core/shipSystems';
 import { TILE_SIZE, type CombatFaction, type DamageCellResult, type SoundKind } from '../../core/types';
 import { ASSET_KEYS } from '../ProceduralAssets';
@@ -68,6 +68,7 @@ export class CombatManager {
       textureKey: ASSET_KEYS.projectileScatter,
       ownerFactionId,
       ownerShipId,
+      isDrone: true,
     });
   }
 
@@ -75,6 +76,7 @@ export class CombatManager {
     ship: ShipEntity,
     nowMs: number,
     aimTargetWorld?: { x: number; y: number } | null,
+    options?: { autoTargets?: readonly ShipEntity[]; onlyAutoTurrets?: boolean },
   ): boolean {
     if (ship.isDestroyed() || ship.isOverheated()) return false;
     const stats = ship.getStats();
@@ -88,6 +90,8 @@ export class CombatManager {
     for (const weapon of stats.weaponCells) {
       const def = getModuleDef(weapon.moduleId);
       if (!def) continue;
+      const isAutoTurret = Boolean(def.stats.autoTrack);
+      if (options?.onlyAutoTurrets && !isAutoTurret) continue;
 
       const damage = def.stats.damage ?? 15;
       const cooldownMs = Math.round((def.stats.fireRateMs ?? 350) / efficiency);
@@ -96,22 +100,56 @@ export class CombatManager {
       const pelletCount = Math.max(1, def.stats.pelletCount ?? 1);
       const spreadRad = Phaser.Math.DegToRad(def.stats.spreadDeg ?? 0);
       const piercing = Boolean(def.stats.piercing);
+      const maxSectorRad = (def.stats.turretArcDeg ?? 0) >= 360
+        ? Math.PI
+        : Phaser.Math.DegToRad((def.stats.turretArcDeg ?? 151.2) * 0.5);
       const textureKey = piercing
         ? ASSET_KEYS.projectileRailgun
         : pelletCount > 1
           ? ASSET_KEYS.projectileScatter
           : ASSET_KEYS.projectilePulse;
-      const tint = piercing ? 0xa5b4fc : pelletCount > 1 ? 0xfb7185 : baseTint;
+      const tint = piercing
+        ? 0xa5b4fc
+        : pelletCount > 1
+          ? 0xfb7185
+          : isAutoTurret && ship.faction === 'player'
+            ? 0xfde047
+            : baseTint;
 
       const key = `${ship.shipId}:${weapon.gx},${weapon.gy}`;
       if (nowMs < (this.cooldowns.get(key) ?? 0)) continue;
 
       const muzzle = shipGridToWorld(ship.x, ship.y, ship.rotation, weapon.gx, weapon.gy, TILE_SIZE);
-      const targetAngle = aimTargetWorld
-        ? Math.atan2(aimTargetWorld.y - muzzle.y, aimTargetWorld.x - muzzle.x) + Math.PI / 2
+      let resolvedTarget: { x: number; y: number } | null | undefined = aimTargetWorld;
+      if (isAutoTurret && options?.autoTargets && options.autoTargets.length > 0) {
+        const aimInRange =
+          !options.onlyAutoTurrets &&
+          aimTargetWorld &&
+          Math.hypot(aimTargetWorld.x - muzzle.x, aimTargetWorld.y - muzzle.y) <= range;
+        if (!aimInRange) {
+          let bestDist = range;
+          let nearest: ShipEntity | null = null;
+          for (const cand of options.autoTargets) {
+            if (cand.isDestroyed()) continue;
+            const d = Math.hypot(cand.x - muzzle.x, cand.y - muzzle.y);
+            if (d <= bestDist) {
+              bestDist = d;
+              nearest = cand;
+            }
+          }
+          resolvedTarget = nearest;
+        }
+      }
+      if (options?.onlyAutoTurrets && !resolvedTarget) continue;
+      if (isAutoTurret && resolvedTarget && options?.autoTargets && Math.hypot(resolvedTarget.x - muzzle.x, resolvedTarget.y - muzzle.y) > range) {
+        continue;
+      }
+
+      const targetAngle = resolvedTarget
+        ? Math.atan2(resolvedTarget.y - muzzle.y, resolvedTarget.x - muzzle.x) + Math.PI / 2
         : undefined;
-      const baseAngle = aimTargetWorld
-        ? computeTurretAimAngle(ship.rotation, targetAngle, Math.PI * 0.42)
+      const baseAngle = resolvedTarget
+        ? computeTurretAimAngle(ship.rotation, targetAngle, maxSectorRad)
         : ship.rotation;
       const fwdX = Math.sin(baseAngle);
       const fwdY = -Math.cos(baseAngle);
@@ -128,7 +166,14 @@ export class CombatManager {
           spawnX, spawnY, angle,
           shipVel.x * 0.35 + dx * projSpeed, shipVel.y * 0.35 + dy * projSpeed,
           damage, range, ship.faction, tint,
-          { piercing, textureKey, ownerFactionId: ship.factionId, ownerShipId: ship.shipId },
+          {
+            piercing,
+            maxPierceCount: def.stats.maxPierceCount,
+            pierceDecay: def.stats.pierceDecay,
+            textureKey,
+            ownerFactionId: ship.factionId,
+            ownerShipId: ship.shipId,
+          },
         );
       }
 
@@ -268,15 +313,21 @@ export class CombatManager {
       if (proj.hitCells.has(cellKey)) continue;
 
       const shield = target.getShield();
-      const hasCell = target.getCells().some((c) => c.gx === gx && c.gy === gy);
-      if (!hasCell && !(shield.max > 0 && shield.current > 0)) continue;
+      const hitCell = target.getCells().find((c) => c.gx === gx && c.gy === gy);
+      if (!hitCell && !(shield.max > 0 && shield.current > 0)) continue;
 
-      const result = target.applyHit(gx, gy, proj.damage);
+      const step = computePiercingHitDamage(proj.damage, proj.pierceHits, proj.pierceDecay, hitCell?.moduleId);
+      const result = target.applyHit(gx, gy, step.damage);
       if (!result.hit) continue;
 
       proj.hitCells.add(cellKey);
-      this.applyDamageOutcome(sx, sy, proj.damage, target, proj.owner, result, callbacks, proj.ownerFactionId);
-      if ((result.shieldAbsorbed ?? 0) >= proj.damage || proj.hitCells.size >= 10) {
+      proj.pierceHits += 1;
+      this.applyDamageOutcome(sx, sy, step.damage, target, proj.owner, result, callbacks, proj.ownerFactionId);
+      const shieldFullyAbsorbed = (result.shieldAbsorbed ?? 0) >= step.damage;
+      if (step.blockedAfterHit && !shieldFullyAbsorbed) {
+        this.effects?.spawnFloatingText(sx, sy - 10, '穿甲阻断', '#cbd5e1');
+      }
+      if (shouldStopPiercing(proj.pierceHits, proj.maxPierceCount, shieldFullyAbsorbed, step.blockedAfterHit)) {
         proj.deactivate();
         return;
       }
@@ -313,8 +364,9 @@ export class CombatManager {
     callbacks.onShipDamaged?.(target, attackerFaction, attackerFactionId);
     const fullyAbsorbed = (result.shieldAbsorbed ?? 0) >= damage && !result.destroyedCell && !result.coreDestroyed;
     if (fullyAbsorbed) {
-      this.shieldSparkEmitter.emitParticleAt(hitX, hitY, 7);
-      this.effects?.spawnShieldRipple(target.x, target.y, hitX, hitY, target.getBoundingRadius() + 14);
+      const rippleScale = target.faction === 'wingman' || target.faction === 'convoy' ? 0.55 : 1;
+      this.shieldSparkEmitter.emitParticleAt(hitX, hitY, target.faction === 'wingman' ? 4 : 7);
+      this.effects?.spawnShieldRipple(target.x, target.y, hitX, hitY, target.getBoundingRadius() + 14, rippleScale);
       return;
     }
 

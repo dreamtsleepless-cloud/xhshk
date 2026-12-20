@@ -99,6 +99,142 @@ function paintMetallicIcon(ctx: CanvasRenderingContext2D, moduleId: string): voi
     return;
   }
 
+  if (def.id === 'weapon_pd_turret') {
+    ctx.strokeStyle = '#facc15';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 12, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.fillStyle = '#1e293b';
+    ctx.beginPath();
+    ctx.arc(cx, cy, 8, 0, Math.PI * 2);
+    ctx.fill();
+    drawBar(ctx, cx - 4, 6, 2.5, 15);
+    drawBar(ctx, cx + 1.5, 6, 2.5, 15);
+    ctx.fillStyle = '#facc15';
+    ctx.beginPath();
+    ctx.arc(cx, cy + 2, 3, 0, Math.PI * 2);
+    ctx.fill();
+    return;
+  }
+
+  if (def.id === 'hull_composite') {
+    drawBar(ctx, 11, 11, 26, 26);
+    ctx.fillStyle = '#334155';
+    ctx.fillRect(15, 15, 18, 18);
+    ctx.strokeStyle = '#e2e8f0';
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.moveTo(15, 15);
+    ctx.lineTo(33, 33);
+    ctx.moveTo(33, 15);
+    ctx.lineTo(15, 33);
+    ctx.stroke();
+    return;
+  }
+
+  if (def.id === 'thruster_vector') {
+    drawBar(ctx, cx - 8, 11, 16, 17);
+    drawBar(ctx, 8, 18, 6, 10);
+    drawBar(ctx, 34, 18, 6, 10);
+    ctx.fillStyle = '#fb923c';
+    ctx.beginPath();
+    ctx.moveTo(cx - 8, 30);
+    ctx.lineTo(cx + 8, 30);
+    ctx.lineTo(cx + 12, 46);
+    ctx.lineTo(cx - 12, 46);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#fef08a';
+    ctx.fillRect(cx - 5, 42, 10, 3);
+    return;
+  }
+
+  if (def.id === 'gyro_stabilizer') {
+    ctx.fillStyle = '#090e18';
+    ctx.beginPath();
+    ctx.arc(cx, cy, 11, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#38bdf8';
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, 10, 4.5, 0.55, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = '#7dd3fc';
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, 10, 4.5, -0.55, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.fillStyle = '#e0f2fe';
+    ctx.beginPath();
+    ctx.arc(cx, cy, 3.2, 0, Math.PI * 2);
+    ctx.fill();
+    return;
+  }
+
+  if (def.id === 'heat_sink') {
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(11, 11, 26, 26);
+    for (let sx = 13; sx <= 31; sx += 5.5) {
+      ctx.fillStyle = '#2dd4bf';
+      ctx.fillRect(sx, 13, 3.5, 22);
+    }
+    ctx.fillStyle = '#99f6e4';
+    ctx.fillRect(12, cy - 1.5, 24, 3);
+    return;
+  }
+
+  if (def.id === 'reactor_fusion') {
+    ctx.fillStyle = '#090e18';
+    ctx.beginPath();
+    ctx.arc(cx, cy, 12, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#34d399';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.fillStyle = '#34d399';
+    ctx.beginPath();
+    ctx.arc(cx, cy, 7.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#ecfdf5';
+    ctx.beginPath();
+    ctx.arc(cx, cy, 3, 0, Math.PI * 2);
+    ctx.fill();
+    return;
+  }
+
+  if (def.id === 'shield_array') {
+    ctx.fillStyle = '#082f49';
+    ctx.beginPath();
+    ctx.arc(cx, cy, 12, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#38bdf8';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.strokeStyle = '#bae6fd';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 7.5, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(cx, cy, 3, 0, Math.PI * 2);
+    ctx.fill();
+    return;
+  }
+
+  if (def.id === 'core_boss') {
+    ctx.fillStyle = '#1e1b2e';
+    ctx.fillRect(cx - 11, 11, 22, 26);
+    ctx.strokeStyle = '#f43f5e';
+    ctx.lineWidth = 1.8;
+    ctx.strokeRect(cx - 11, 11, 22, 26);
+    ctx.fillStyle = '#f43f5e';
+    ctx.beginPath();
+    ctx.arc(cx, cy, 6.5, 0, Math.PI * 2);
+    ctx.fill();
+    return;
+  }
+
   switch (def.category) {
     case 'core': {
       ctx.fillStyle = '#1e293b';

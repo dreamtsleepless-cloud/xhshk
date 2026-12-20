@@ -1,5 +1,5 @@
-import { getModuleDef, getPowerEfficiency } from './shipGrid';
-import type { ModuleDefinition, PlacedModule, ShipStats } from './types';
+import { getCellMaxHp, getModuleDef, getPowerEfficiency } from './shipGrid';
+import type { HullTier, ModuleDefinition, PlacedModule, ShipStats } from './types';
 
 export const MIN_RAM_SPEED = 85;
 
@@ -9,6 +9,7 @@ export interface ShieldState {
   timeSinceHitSec: number;
   rechargeDelaySec: number;
   rechargeRate: number;
+  overload?: number;
 }
 
 export interface RamImpactInput {
@@ -67,6 +68,16 @@ export function syncShieldWithStats(state: ShieldState, stats: ShipStats): Shiel
     timeSinceHitSec: state.timeSinceHitSec,
     rechargeDelaySec: Math.max(0, stats.shieldRechargeDelaySec),
     rechargeRate: Math.max(0, stats.shieldRechargeRate),
+    ...(state.overload && state.overload > 0 ? { overload: state.overload } : {}),
+  };
+}
+
+export function applyOverloadShield(state: ShieldState, bonusShield: number): ShieldState {
+  const bonus = Math.max(0, bonusShield);
+  return {
+    ...state,
+    current: state.max,
+    overload: Math.round(((state.overload ?? 0) + bonus) * 10) / 10,
   };
 }
 
@@ -74,15 +85,20 @@ export function absorbDamageWithShield(
   state: ShieldState,
   damage: number,
 ): { nextState: ShieldState; absorbed: number; overflow: number } {
-  if (damage <= 0 || state.max <= 0) {
+  const overloadCur = Math.max(0, state.overload ?? 0);
+  if (damage <= 0 || (state.max <= 0 && overloadCur <= 0)) {
     return { nextState: { ...state }, absorbed: 0, overflow: Math.max(0, damage) };
   }
-  const absorbed = Math.min(state.current, damage);
+  const fromOverload = Math.min(overloadCur, damage);
+  const afterOverload = damage - fromOverload;
+  const fromCurrent = Math.min(state.current, afterOverload);
+  const absorbed = fromOverload + fromCurrent;
   const overflow = Math.max(0, damage - absorbed);
   return {
     nextState: {
       ...state,
-      current: Math.max(0, state.current - absorbed),
+      current: Math.max(0, state.current - fromCurrent),
+      overload: Math.max(0, overloadCur - fromOverload),
       timeSinceHitSec: 0,
     },
     absorbed,
@@ -95,12 +111,16 @@ export function tickShieldRecharge(
   dtSec: number,
   powerEfficiency: number = 1,
 ): ShieldState {
-  if (state.max <= 0 || !Number.isFinite(dtSec) || dtSec <= 0) {
+  if (!Number.isFinite(dtSec) || dtSec <= 0) {
     return { ...state };
+  }
+  const nextOverload = (state.overload ?? 0) > 0 ? Math.max(0, (state.overload ?? 0) - 28 * dtSec) : 0;
+  if (state.max <= 0) {
+    return { ...state, overload: nextOverload };
   }
   const nextTimeSinceHit = state.timeSinceHitSec + dtSec;
   if (nextTimeSinceHit < state.rechargeDelaySec || state.current >= state.max) {
-    return { ...state, timeSinceHitSec: nextTimeSinceHit };
+    return { ...state, timeSinceHitSec: nextTimeSinceHit, overload: nextOverload };
   }
   const rechargeWindow =
     state.timeSinceHitSec >= state.rechargeDelaySec ? dtSec : nextTimeSinceHit - state.rechargeDelaySec;
@@ -109,6 +129,7 @@ export function tickShieldRecharge(
     ...state,
     current: Math.min(state.max, state.current + gain),
     timeSinceHitSec: nextTimeSinceHit,
+    overload: nextOverload,
   };
 }
 
@@ -134,6 +155,7 @@ export function tickAutoRepair(
   dtSec: number,
   stats: ShipStats,
   catalog?: readonly ModuleDefinition[],
+  hullTier?: HullTier,
 ): AutoRepairResult {
   const nextCells = cells.map((c) => ({ ...c }));
   if (stats.repairPerTick <= 0 || stats.repairIntervalSec <= 0 || !Number.isFinite(dtSec) || dtSec <= 0) {
@@ -151,7 +173,7 @@ export function tickAutoRepair(
     const damaged = nextCells
       .map((cell, index) => {
         const def = getModuleDef(cell.moduleId, catalog);
-        const maxHp = def?.maxHp ?? cell.hp;
+        const maxHp = def ? getCellMaxHp(cell, hullTier, catalog) : cell.hp;
         const ratio = maxHp > 0 ? cell.hp / maxHp : 1;
         return { cell, index, maxHp, ratio };
       })
@@ -209,8 +231,13 @@ export function syncHeatWithStats(state: HeatState, stats: ShipStats): HeatState
   };
 }
 
-export function computeWeaponShotHeat(moduleId: string, totalWeaponCount: number): number {
-  const base = WEAPON_SHOT_HEAT[moduleId] ?? 6;
+export function computeWeaponShotHeat(
+  moduleId: string,
+  totalWeaponCount: number,
+  catalog?: readonly ModuleDefinition[],
+): number {
+  const fromDef = getModuleDef(moduleId, catalog)?.stats.heatPerShot;
+  const base = fromDef !== undefined && Number.isFinite(fromDef) ? fromDef : (WEAPON_SHOT_HEAT[moduleId] ?? 6);
   const mult = 1 + Math.max(0, totalWeaponCount - 4) * 0.16;
   return Math.round(base * mult * 100) / 100;
 }

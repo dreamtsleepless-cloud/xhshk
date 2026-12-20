@@ -7,9 +7,11 @@ import {
   PIRATE_MIN_STATION_SPAWN_DIST,
   STATION_SAFE_ZONE_RADIUS,
   computeSafeZoneAvoidanceWaypoint,
+  evaluateStationDefenseWave,
   findSafePirateSpawnPoint,
   getAirspaceStatus,
   getRiskRing,
+  getStationCounterFireRange,
   getStationTurretRange,
   getZonePirateSpawnConfig,
   isWithinAnyStationRadius,
@@ -186,5 +188,28 @@ describe('sectorZones and 9-station universe', () => {
     expect(outpostRange).toBeGreaterThan(industryRange);
     expect(fallbackRange).toBe(DEFAULT_STATION_TURRET_RANGE);
     expect(fallbackRange).toBeLessThan(STATION_SAFE_ZONE_RADIUS);
+
+    // 远程反制射程必须覆盖磁轨炮 960px 射程，防远程白嫖
+    expect(getStationCounterFireRange({ stationType: 'capital' })).toBeGreaterThan(960);
+    expect(getStationCounterFireRange({ stationType: 'outpost' })).toBeGreaterThan(960);
+    expect(getStationCounterFireRange({ stationType: 'industry' })).toBeGreaterThan(960);
+
+    // 驻防阈值 80% / 45% 触发防卫拦截舰队，且不重复触发
+    const triggered = new Set<number>();
+    const w0 = evaluateStationDefenseWave(85, 79, 100, triggered);
+    expect(w0.shouldSpawn).toBe(true);
+    expect(w0.waveIndex).toBe(0);
+    expect(w0.shipCount).toBe(2);
+    triggered.add(0);
+
+    expect(evaluateStationDefenseWave(79, 70, 100, triggered).shouldSpawn).toBe(false);
+
+    const w1 = evaluateStationDefenseWave(50, 44, 100, triggered);
+    expect(w1.shouldSpawn).toBe(true);
+    expect(w1.waveIndex).toBe(1);
+    expect(w1.shipCount).toBe(3);
+    triggered.add(1);
+
+    expect(evaluateStationDefenseWave(44, 20, 100, triggered).shouldSpawn).toBe(false);
   });
 });

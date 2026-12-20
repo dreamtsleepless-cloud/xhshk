@@ -8,6 +8,7 @@ import {
   acceptMission,
   claimMissionReward,
   ensureStationMissionBoard,
+  evaluateBossPhaseTrigger,
   recordMissionKill,
   tickActiveMissions,
 } from '../src/core/missions';
@@ -191,5 +192,29 @@ describe('Phase 3-B: dynamic missions & Boss dreadnought', () => {
     );
     expect(legacy).not.toBeNull();
     expect(legacy!.playerState.activeMissions).toBeUndefined();
+  });
+
+  it('triggers boss phases at 60% and 30% health (via core HP or cell loss) without retriggering', () => {
+    const triggered = new Set<number>();
+    expect(evaluateBossPhaseTrigger(380, 420, 28, 29, triggered).triggered).toBe(false);
+
+    const p0 = evaluateBossPhaseTrigger(240, 420, 29, 29, triggered);
+    expect(p0.triggered).toBe(true);
+    expect(p0.phaseIndex).toBe(0);
+    expect(p0.overloadShield).toBeGreaterThan(0);
+    expect(p0.escortBlueprints).toHaveLength(2);
+    triggered.add(0);
+
+    // Phase 0 does not retrigger
+    expect(evaluateBossPhaseTrigger(210, 420, 25, 29, triggered).triggered).toBe(false);
+
+    // Phase 1 can trigger from remaining cell loss even if core HP is high
+    const p1 = evaluateBossPhaseTrigger(400, 420, 8, 29, triggered);
+    expect(p1.triggered).toBe(true);
+    expect(p1.phaseIndex).toBe(1);
+    expect(p1.escortBlueprints).toHaveLength(2);
+    triggered.add(1);
+
+    expect(evaluateBossPhaseTrigger(50, 420, 3, 29, triggered).triggered).toBe(false);
   });
 });

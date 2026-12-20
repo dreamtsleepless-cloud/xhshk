@@ -64,7 +64,9 @@ export class HudOverlay {
   private readonly dockPrompt: HTMLDivElement;
   private readonly crashOverlay: HTMLDivElement;
   private readonly crashSummaryEl: HTMLParagraphElement;
+  private readonly crashEscapeInfoEl: HTMLParagraphElement;
   private readonly crashSaveInfoEl: HTMLParagraphElement;
+  private readonly escapeBtn: HTMLButtonElement;
   private readonly loadSaveBtn: HTMLButtonElement;
   private readonly newGamePromptBtn: HTMLButtonElement;
   private readonly restartBtn: HTMLButtonElement;
@@ -154,8 +156,10 @@ export class HudOverlay {
         <div class="crash-card">
           <h2 class="crash-title">飞船坠毁</h2>
           <p class="crash-summary" data-field="crashSummary"></p>
+          <p class="crash-escape-info" data-field="crashEscapeInfo" style="display:none"></p>
           <p class="crash-save-info" data-field="crashSaveInfo"></p>
           <div class="crash-actions">
+            <button type="button" class="crash-escape-btn" data-action="emergencyEscape" style="display:none">启动紧急逃生舱</button>
             <button type="button" class="crash-load-btn" data-action="loadSave">读取上次存档</button>
             <button type="button" class="crash-new-btn" data-action="newGamePrompt">开启全新存档</button>
             <button type="button" class="crash-restart-btn" data-action="restart">重新开始</button>
@@ -199,7 +203,9 @@ export class HudOverlay {
     this.dockPrompt = this.root.querySelector('[data-layer="dockPrompt"]')!;
     this.crashOverlay = this.root.querySelector('[data-layer="crashModal"]')!;
     this.crashSummaryEl = this.root.querySelector('[data-field="crashSummary"]')!;
+    this.crashEscapeInfoEl = this.root.querySelector('[data-field="crashEscapeInfo"]')!;
     this.crashSaveInfoEl = this.root.querySelector('[data-field="crashSaveInfo"]')!;
+    this.escapeBtn = this.root.querySelector('[data-action="emergencyEscape"]')!;
     this.loadSaveBtn = this.root.querySelector('[data-action="loadSave"]')!;
     this.newGamePromptBtn = this.root.querySelector('[data-action="newGamePrompt"]')!;
     this.restartBtn = this.root.querySelector('[data-action="restart"]')!;
@@ -233,6 +239,7 @@ export class HudOverlay {
     this.qualityBtn.textContent = QUALITY_LABEL[this.quality25D];
     this.qualityBtn.classList.toggle('is-active', this.quality25D !== 'off');
 
+    this.escapeBtn.addEventListener('click', this.handleEmergencyEscape);
     this.loadSaveBtn.addEventListener('click', this.handleLoadSave);
     this.newGamePromptBtn.addEventListener('click', this.handlePromptNewGame);
     this.confirmNewGameBtn.addEventListener('click', this.handleResetSave);
@@ -289,6 +296,13 @@ export class HudOverlay {
     this.capturePromptEl.textContent = `⚡ 驻防已清空 · 点击占领【${payload.stationName}】归入我方派系`;
     this.capturePromptEl.style.display = 'block';
   }
+
+  private readonly handleEmergencyEscape = (): void => {
+    this.crashOverlay.classList.remove('is-visible');
+    this.confirmBoxEl.classList.remove('is-open');
+    this.toastStack.innerHTML = '';
+    eventBus.emit('game:emergency-escape', undefined);
+  };
 
   private readonly handleLoadSave = (): void => {
     this.crashOverlay.classList.remove('is-visible');
@@ -419,6 +433,19 @@ export class HudOverlay {
   private showCrashModal(summary: PlayerDestroyedPayload): void {
     this.crashSummaryEl.textContent = `击毁海盗 ${summary.destroyedPirates} 艘 · 回收模块 ${summary.collectedModules} 个 · 结余 ${summary.credits} CR`;
     this.confirmBoxEl.classList.remove('is-open');
+    if (summary.escapePod) {
+      const ep = summary.escapePod;
+      const feeText = ep.isPartialFee
+        ? `按余额 25% 扣除 ${ep.fee} CR（原价 ${ep.nominalFee} CR）`
+        : `扣除救援费 ${ep.fee} CR`;
+      this.crashEscapeInfoEl.textContent = `紧急逃生舱：${feeText} · 丢弃货舱未入库货物 ${ep.cargoUnitsLost} 单位 · 保留现金/模块仓库/任务/密钥 · 送回【${ep.destinationName}】`;
+      this.crashEscapeInfoEl.style.display = 'block';
+      this.escapeBtn.style.display = 'inline-flex';
+      this.escapeBtn.textContent = `启动紧急逃生舱 (-${ep.fee} CR)`;
+    } else {
+      this.crashEscapeInfoEl.style.display = 'none';
+      this.escapeBtn.style.display = 'none';
+    }
     const save = getSaveSummary();
     if (save.exists) {
       const timeStr = save.savedAt
@@ -516,6 +543,7 @@ export class HudOverlay {
 
   destroy(): void {
     if (this.newsTimer) window.clearTimeout(this.newsTimer);
+    this.escapeBtn.removeEventListener('click', this.handleEmergencyEscape);
     this.loadSaveBtn.removeEventListener('click', this.handleLoadSave);
     this.newGamePromptBtn.removeEventListener('click', this.handlePromptNewGame);
     this.confirmNewGameBtn.removeEventListener('click', this.handleResetSave);

@@ -1,10 +1,12 @@
 import { getFactions, getUsedCargoVolume } from './economy';
 import {
   calculateShipStats,
+  getCellMaxHp,
   getModuleCatalog,
   getModuleDef,
   placeModule,
   removeModule,
+  syncCoreHpForHullTier,
   validateModulePlacement,
 } from './shipGrid';
 import type {
@@ -31,10 +33,10 @@ export interface HullTierSpec {
 }
 
 export const HULL_TIER_SPECS: Readonly<Record<HullTier, HullTierSpec>> = {
-  1: { tier: 1, name: 'T1 拾荒艇', gridSize: 5, radius: 2, maxWingmen: 1, upgradeCost: 0, description: '5×5 轻快骨架，可指挥 1 架僚机' },
-  2: { tier: 2, name: 'T2 护卫舰', gridSize: 7, radius: 3, maxWingmen: 2, upgradeCost: 1200, description: '7×7 扩容骨架，可指挥 2 架僚机' },
-  3: { tier: 3, name: 'T3 巡洋舰', gridSize: 9, radius: 4, maxWingmen: 4, upgradeCost: 3200, description: '9×9 巡洋骨架，可指挥 4 架僚机' },
-  4: { tier: 4, name: 'T4 无畏堡垒', gridSize: 13, radius: 6, maxWingmen: 6, upgradeCost: 7500, description: '13×13 巨舰骨架，可指挥 6 架僚机' },
+  1: { tier: 1, name: 'T1 拾荒艇', gridSize: 5, radius: 2, maxWingmen: 1, upgradeCost: 0, description: '5×5 轻快骨架 · 核心耐久 100 · 可指挥 1 架僚机' },
+  2: { tier: 2, name: 'T2 护卫舰', gridSize: 7, radius: 3, maxWingmen: 2, upgradeCost: 1400, description: '7×7 扩容骨架 · 核心耐久 160 · 可指挥 2 架僚机' },
+  3: { tier: 3, name: 'T3 巡洋舰', gridSize: 9, radius: 4, maxWingmen: 4, upgradeCost: 4000, description: '9×9 巡洋骨架 · 核心耐久 240 · 可指挥 4 架僚机' },
+  4: { tier: 4, name: 'T4 无畏堡垒', gridSize: 13, radius: 6, maxWingmen: 6, upgradeCost: 9500, description: '13×13 巨舰骨架 · 核心耐久 360 · 可指挥 6 架僚机' },
 };
 
 export type WorkshopFailureReason =
@@ -148,6 +150,7 @@ export function upgradePlayerHullTier(
   const next = clonePlayer(player);
   next.credits -= cost;
   next.hullTier = nextTier;
+  next.shipCells = syncCoreHpForHullTier(next.shipCells, currentTier, nextTier);
   return { success: true, nextTier, cost, playerState: next };
 }
 
@@ -179,13 +182,15 @@ export function getValidPlacementCoords(
 export function calculateRepairQuote(
   cells: readonly PlacedModule[],
   catalog?: readonly ModuleDefinition[],
+  hullTier?: HullTier,
 ): RepairQuote {
   let damagedCount = 0;
   let missingHp = 0;
   for (const cell of cells) {
     const def = getModuleDef(cell.moduleId, catalog);
     if (!def) continue;
-    const missing = Math.max(0, def.maxHp - cell.hp);
+    const maxHp = getCellMaxHp(cell, hullTier, catalog);
+    const missing = Math.max(0, maxHp - cell.hp);
     if (missing > 0) {
       damagedCount += 1;
       missingHp += missing;
@@ -199,7 +204,8 @@ export function repairAllModules(
   player: PlayerState,
   catalog?: readonly ModuleDefinition[],
 ): WorkshopMutationResult {
-  const quote = calculateRepairQuote(player.shipCells, catalog);
+  const hullTier = resolvePlayerHullTier(player);
+  const quote = calculateRepairQuote(player.shipCells, catalog, hullTier);
   if (quote.missingHp === 0) {
     return { success: false, reason: 'no_damage', playerState: clonePlayer(player), repairCost: 0 };
   }
@@ -216,7 +222,7 @@ export function repairAllModules(
   next.credits -= quote.totalCost;
   next.shipCells = next.shipCells.map((cell) => {
     const def = getModuleDef(cell.moduleId, catalog);
-    return def ? { ...cell, hp: def.maxHp } : cell;
+    return def ? { ...cell, hp: getCellMaxHp(cell, hullTier, catalog) } : cell;
   });
   return { success: true, playerState: next, repairCost: quote.totalCost };
 }

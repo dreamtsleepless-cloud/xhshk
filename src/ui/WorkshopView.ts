@@ -1,6 +1,6 @@
 import type { BlueprintRestoreMode } from '../core/blueprints';
 import { getUsedCargoVolume } from '../core/economy';
-import { calculateShipStats, getModuleDef, getPowerEfficiency } from '../core/shipGrid';
+import { calculateShipStats, getCellMaxHp, getModuleDef, getPowerEfficiency } from '../core/shipGrid';
 import type { HullTier, ModuleDefinition, PlacedModule, PlayerState } from '../core/types';
 import {
   HULL_TIER_SPECS,
@@ -63,12 +63,20 @@ export function formatModuleCoreStats(def: ModuleDefinition): string {
   const s = def.stats;
   const parts: string[] = [`质量 ${def.mass}t`, `耐久 ${def.maxHp}`];
   if (s.thrust) parts.push(`推力 +${s.thrust}`);
+  if (s.turnRateBonus) parts.push(`转向 +${s.turnRateBonus.toFixed(2)}x`);
+  if (s.maxSpeedBonus) parts.push(`极速 +${s.maxSpeedBonus}`);
   if (s.damage) {
     parts.push(`伤害 ${s.damage}${s.pelletCount ? `x${s.pelletCount}` : ''}`);
     if (s.fireRateMs) parts.push(`冷却 ${(s.fireRateMs / 1000).toFixed(2)}s`);
     if (s.range) parts.push(`射程 ${s.range}`);
-    if (s.piercing) parts.push('整排穿透');
+    if (s.piercing) parts.push(`穿透${s.maxPierceCount ?? 4}格(衰减${Math.round((s.pierceDecay ?? 0.28) * 100)}%)`);
+    if ((s.turretArcDeg ?? 0) >= 360) parts.push('360°全向自动索敌');
   }
+  if (s.blocksPierce) parts.push('阻断磁轨穿透');
+  if (s.pierceDamageReduction) parts.push(`穿甲减伤 ${Math.round(s.pierceDamageReduction * 100)}%`);
+  if (s.explosionDamage) parts.push(`殉爆 ${s.explosionDamage}`);
+  if (s.heatCapacityBonus) parts.push(`热容 +${s.heatCapacityBonus}`);
+  if (s.coolingRateBonus) parts.push(`散热 +${s.coolingRateBonus}/s`);
   if (s.shieldMax) parts.push(`护盾 +${s.shieldMax}`, `充能 ${s.shieldRechargeRate ?? 0}/s (脱战${s.shieldRechargeDelaySec ?? 4}s)`);
   if (s.repairAmount) parts.push(`维修 +${s.repairAmount}/${s.repairIntervalSec ?? 2}s`);
   if (s.droneCapacity) parts.push(`无人机 x${s.droneCapacity}`, `射程 ${s.droneRange ?? 440}`);
@@ -86,6 +94,11 @@ function formatModuleCompact(def: ModuleDefinition): string {
   if (def.stats.droneCapacity) parts.push(`机 x${def.stats.droneCapacity}`);
   if (def.stats.ramDamageBonus) parts.push('撞角');
   if (def.stats.thrust) parts.push(`推 +${def.stats.thrust}`);
+  if (def.stats.turnRateBonus) parts.push(`转 +${def.stats.turnRateBonus.toFixed(2)}x`);
+  if (def.stats.blocksPierce) parts.push('阻穿');
+  if (def.stats.heatCapacityBonus) parts.push(`热容 +${def.stats.heatCapacityBonus}`);
+  if (def.stats.coolingRateBonus) parts.push(`散 +${def.stats.coolingRateBonus}`);
+  if ((def.stats.turretArcDeg ?? 0) >= 360) parts.push('360°');
   if (def.stats.cargoCapacity) parts.push(`舱 +${def.stats.cargoCapacity}`);
   return parts.join(' · ');
 }
@@ -100,7 +113,7 @@ export class WorkshopView {
     this.blueprintPanel.focusBlueprint(blueprintId);
   }
 
-  private updateInspector(el: HTMLElement, moduleId: string | null, placed?: PlacedModule): void {
+  private updateInspector(el: HTMLElement, moduleId: string | null, placed?: PlacedModule, hullTier?: HullTier): void {
     const def = moduleId ? getModuleDef(moduleId) : undefined;
     if (!def) {
       el.innerHTML = `<div class="inspector-empty">悬停或选中左侧仓库模块 / 网格已装模块，即可查看特殊机制、电力消耗与核心数值。</div>`;
@@ -108,7 +121,8 @@ export class WorkshopView {
     }
     const powerCls = def.powerDelta > 0 ? 'is-pos' : def.powerDelta < 0 ? 'is-neg' : 'is-zero';
     const powerText = def.powerDelta > 0 ? `电力 +${def.powerDelta}` : def.powerDelta < 0 ? `耗电 ${def.powerDelta}` : '电力 0';
-    const hpNote = placed ? ` · 当前耐久 ${placed.hp}/${def.maxHp}` : '';
+    const maxHp = placed ? getCellMaxHp(placed, hullTier) : def.maxHp;
+    const hpNote = placed ? ` · 当前耐久 ${placed.hp}/${maxHp}` : '';
     el.innerHTML = `
       <div class="inspector-head">
         <img class="mod-thumb" src="${getWorkshopModuleIconUrl(def.id)}" alt="" />
@@ -150,7 +164,7 @@ export class WorkshopView {
     const efficiency = getPowerEfficiency(stats.powerBalance);
     const twr = stats.totalMass > 0 ? (stats.totalThrust / stats.totalMass).toFixed(2) : '0.00';
     const usedCargo = getUsedCargoVolume(player.cargo);
-    const repairQuote = calculateRepairQuote(player.shipCells);
+    const repairQuote = calculateRepairQuote(player.shipCells, undefined, hullTier);
 
     container.innerHTML = '';
     this.blueprintPanel.render(
@@ -170,7 +184,7 @@ export class WorkshopView {
     const inspector = document.createElement('div');
     inspector.className = 'workshop-inspector';
     const defaultId = this.inspectedPlaced ? this.inspectedPlaced.moduleId : this.selectedModuleId;
-    this.updateInspector(inspector, defaultId, this.inspectedPlaced ?? undefined);
+    this.updateInspector(inspector, defaultId, this.inspectedPlaced ?? undefined, hullTier);
 
     // 左栏：模块仓库
     const left = document.createElement('div');
@@ -200,10 +214,10 @@ export class WorkshopView {
           </div>
           <div class="mod-meta">${formatModuleCompact(def)}</div>
         `;
-        btn.addEventListener('mouseenter', () => this.updateInspector(inspector, modId));
+        btn.addEventListener('mouseenter', () => this.updateInspector(inspector, modId, undefined, hullTier));
         btn.addEventListener('mouseleave', () => {
           const curId = this.inspectedPlaced ? this.inspectedPlaced.moduleId : this.selectedModuleId;
-          this.updateInspector(inspector, curId, this.inspectedPlaced ?? undefined);
+          this.updateInspector(inspector, curId, this.inspectedPlaced ?? undefined, hullTier);
         });
         btn.addEventListener('click', () => {
           this.inspectedPlaced = null;
@@ -261,20 +275,21 @@ export class WorkshopView {
 
         if (placed) {
           const def = getModuleDef(placed.moduleId);
-          const hpPct = def ? Math.round((placed.hp / def.maxHp) * 100) : 100;
+          const maxHp = def ? getCellMaxHp(placed, hullTier) : 100;
+          const hpPct = def ? Math.round((placed.hp / maxHp) * 100) : 100;
           cellEl.classList.add('is-occupied');
           if (gx === 0 && gy === 0) cellEl.classList.add('is-core');
           else if (this.mode === 'uninstall') cellEl.classList.add('is-removable');
           if (hpPct < 100) cellEl.classList.add('is-damaged');
-          cellEl.title = `${def?.name ?? placed.moduleId} (${placed.hp}/${def?.maxHp ?? '?'}) (${gx},${gy})`;
+          cellEl.title = `${def?.name ?? placed.moduleId} (${placed.hp}/${maxHp}) (${gx},${gy})`;
           cellEl.innerHTML = `
             <img class="cell-icon" src="${getWorkshopModuleIconUrl(placed.moduleId)}" alt="${def ? (def.shortCode ?? CATEGORY_SHORT[def.category]) : '?'}" />
             <span class="cell-hp-bar" style="width:${hpPct}%"></span>
           `;
-          cellEl.addEventListener('mouseenter', () => this.updateInspector(inspector, placed.moduleId, placed));
+          cellEl.addEventListener('mouseenter', () => this.updateInspector(inspector, placed.moduleId, placed, hullTier));
           cellEl.addEventListener('mouseleave', () => {
             const curId = this.inspectedPlaced ? this.inspectedPlaced.moduleId : this.selectedModuleId;
-            this.updateInspector(inspector, curId, this.inspectedPlaced ?? undefined);
+            this.updateInspector(inspector, curId, this.inspectedPlaced ?? undefined, hullTier);
           });
           cellEl.addEventListener('click', () => {
             if (this.mode === 'uninstall' && (gx !== 0 || gy !== 0)) {
@@ -283,7 +298,7 @@ export class WorkshopView {
               return;
             }
             this.inspectedPlaced = placed;
-            this.updateInspector(inspector, placed.moduleId, placed);
+            this.updateInspector(inspector, placed.moduleId, placed, hullTier);
           });
           if (gx !== 0 || gy !== 0) {
             cellEl.addEventListener('contextmenu', (e) => {

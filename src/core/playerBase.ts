@@ -1,6 +1,6 @@
 import { getCommodityCatalog, getCommodityDef, getUsedCargoVolume } from './economy';
-import { calculateShipStats, getModuleDef } from './shipGrid';
-import type { HangarShip, PlayerBaseConvoyState, PlayerBaseState, PlayerState, StationState } from './types';
+import { calculateShipStats, getCellMaxHp, getModuleDef } from './shipGrid';
+import type { HangarShip, HullTier, PlayerBaseConvoyState, PlayerBaseState, PlayerState, StationState } from './types';
 
 export const PLAYER_BASE_ID = 'player_outpost_alpha';
 export const PLAYER_BASE_FACTION_ID = 'player_base';
@@ -10,9 +10,10 @@ export const BASE_CLAIM_COST = 3500;
 export const BASE_MAX_LEVEL = 3;
 export const MAX_HANGAR_PARKED_SHIPS = 4;
 export const NEW_SHIP_CHASSIS_COST = 400;
-export const BASE_UPGRADE_COSTS: Readonly<Record<number, number>> = { 2: 2800, 3: 5200 };
-export const BASE_CONVOY_COOLDOWN_BY_LEVEL: Readonly<Record<number, number>> = { 1: 30, 2: 22, 3: 15 };
-export const BASE_CONVOY_PAYOUT_BY_LEVEL: Readonly<Record<number, number>> = { 1: 480, 2: 860, 3: 1380 };
+export const BASE_UPGRADE_COSTS: Readonly<Record<number, number>> = { 2: 3600, 3: 7200 };
+export const BASE_CONVOY_COOLDOWN_BY_LEVEL: Readonly<Record<number, number>> = { 1: 55, 2: 45, 3: 36 };
+export const BASE_CONVOY_PAYOUT_BY_LEVEL: Readonly<Record<number, number>> = { 1: 320, 2: 520, 3: 780 };
+export const BASE_CONVOY_DISPATCH_UPKEEP_BY_LEVEL: Readonly<Record<number, number>> = { 1: 45, 2: 80, 3: 120 };
 export const BASE_CONVOY_SPEED = 135;
 
 function clonePlayer(p: PlayerState): PlayerState {
@@ -192,9 +193,11 @@ export function applyFreeBaseRepair(player: PlayerState, dtSec: number): { repai
   if (dtSec <= 0) return { repaired: false, playerState: clonePlayer(player) };
   const heal = Math.max(1, Math.round(18 * dtSec));
   let repaired = false;
-  const repairCells = (cells: PlayerState['shipCells']) =>
+  const playerTier = player.hullTier ?? 1;
+  const repairCells = (cells: PlayerState['shipCells'], tier?: HullTier) =>
     cells.map((cell) => {
-      const maxHp = getModuleDef(cell.moduleId)?.maxHp;
+      const def = getModuleDef(cell.moduleId);
+      const maxHp = def ? getCellMaxHp(cell, tier) : undefined;
       if (maxHp && cell.hp < maxHp) {
         repaired = true;
         return { ...cell, hp: Math.min(maxHp, cell.hp + heal) };
@@ -203,9 +206,9 @@ export function applyFreeBaseRepair(player: PlayerState, dtSec: number): { repai
     });
 
   const next = clonePlayer(player);
-  next.shipCells = repairCells(next.shipCells);
+  next.shipCells = repairCells(next.shipCells, playerTier);
   if (next.wingmen) {
-    next.wingmen = next.wingmen.map((w) => ({ ...w, shipCells: repairCells(w.shipCells) }));
+    next.wingmen = next.wingmen.map((w) => ({ ...w, shipCells: repairCells(w.shipCells, 1) }));
   }
   return { repaired, playerState: next };
 }
@@ -213,6 +216,7 @@ export function applyFreeBaseRepair(player: PlayerState, dtSec: number): { repai
 export function repairHangarShips(
   base: PlayerBaseState,
   dtSec: number,
+  hullTier?: HullTier,
 ): { repaired: boolean; baseState: PlayerBaseState } {
   if (dtSec <= 0 || !base.hangarShips || base.hangarShips.length === 0) {
     return { repaired: false, baseState: clonePlayerBase(base) };
@@ -223,7 +227,8 @@ export function repairHangarShips(
   nextBase.hangarShips = (nextBase.hangarShips ?? []).map((ship) => ({
     ...ship,
     cells: ship.cells.map((cell) => {
-      const maxHp = getModuleDef(cell.moduleId)?.maxHp;
+      const def = getModuleDef(cell.moduleId);
+      const maxHp = def ? getCellMaxHp(cell, hullTier) : undefined;
       if (maxHp && cell.hp < maxHp) {
         repaired = true;
         return { ...cell, hp: Math.min(maxHp, cell.hp + heal) };
@@ -356,7 +361,7 @@ export function scrapHangarShip(
 }
 
 export type BaseTickEvent =
-  | { type: 'convoy_dispatched'; targetStationName: string }
+  | { type: 'convoy_dispatched'; targetStationName: string; upkeepCost?: number }
   | { type: 'convoy_distress'; targetStationName: string; x: number; y: number }
   | { type: 'convoy_lost'; targetStationName: string }
   | { type: 'dividend_paid'; credits: number; targetStationName: string };
@@ -412,9 +417,12 @@ export function tickPlayerBase(
           nextBase.convoyCooldownSec = BASE_CONVOY_COOLDOWN_BY_LEVEL[nextBase.level] ?? 30;
           return { base: nextBase, player: nextPlayer, events };
         }
-      } else if (dist > 550 && Math.hypot(c.x - nextBase.x, c.y - nextBase.y) > 950 && rng() < 0.015 * dtSec) {
-        c.distressActive = true;
-        events.push({ type: 'convoy_distress', targetStationName: c.targetStationName, x: c.x, y: c.y });
+      } else if (dist > 550 && Math.hypot(c.x - nextBase.x, c.y - nextBase.y) > 950) {
+        const distressRisk = 0.018 + Math.max(0, nextBase.level - 1) * 0.006;
+        if (rng() < distressRisk * dtSec) {
+          c.distressActive = true;
+          events.push({ type: 'convoy_distress', targetStationName: c.targetStationName, x: c.x, y: c.y });
+        }
       }
     }
     return { base: nextBase, player: nextPlayer, events };
@@ -423,6 +431,12 @@ export function tickPlayerBase(
   if (!nextBase.autoConvoyEnabled) return { base: nextBase, player: nextPlayer, events };
   nextBase.convoyCooldownSec = Math.max(0, nextBase.convoyCooldownSec - dtSec);
   if (nextBase.convoyCooldownSec <= 0 && stations.length > 0) {
+    const upkeep = BASE_CONVOY_DISPATCH_UPKEEP_BY_LEVEL[nextBase.level] ?? 45;
+    if (nextPlayer.credits < upkeep) {
+      nextBase.convoyCooldownSec = 10;
+      return { base: nextBase, player: nextPlayer, events };
+    }
+    nextPlayer.credits -= upkeep;
     const friendly = stations.filter((s) => (nextPlayer.reputation[s.factionId] ?? 0) > -25);
     const pool = friendly.length > 0 ? friendly : stations;
     const chosen = pool[Math.floor(rng() * pool.length) % pool.length];
@@ -433,11 +447,11 @@ export function tickPlayerBase(
       x: nextBase.x,
       y: nextBase.y,
       returning: false,
-      payoutCredits: BASE_CONVOY_PAYOUT_BY_LEVEL[nextBase.level] ?? 480,
+      payoutCredits: BASE_CONVOY_PAYOUT_BY_LEVEL[nextBase.level] ?? 320,
       distressActive: false,
       hpRatio: 1,
     };
-    events.push({ type: 'convoy_dispatched', targetStationName: chosen.name });
+    events.push({ type: 'convoy_dispatched', targetStationName: chosen.name, upkeepCost: upkeep });
   }
 
   return { base: nextBase, player: nextPlayer, events };
